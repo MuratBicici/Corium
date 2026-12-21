@@ -1,0 +1,12 @@
+[
+  {"id": "domium", "name": "Domium", "repository": "MuratBicici/Domium", "summary": {"en": "Start menu: folders, pinned apps, recent files and power", "tr": "Başlat menüsü: klasörler, sabitlenen uygulamalar, son açılanlar ve güç"}},
+  {"id": "gubernium", "name": "Gubernium", "repository": "MuratBicici/Gubernium", "summary": {"en": "Quick settings: Wi-Fi, Bluetooth, sound, brightness, the theme, what plays and the power buttons", "tr": "Hızlı ayarlar: Wi-Fi, Bluetooth, ses, parlaklık, tema, çalan şarkı ve güç düğmeleri"}},
+  {"id": "kalendium", "name": "Kalendium", "repository": "MuratBicici/Kalendium", "summary": {"en": "Months, notes for each day, a timer and a stopwatch", "tr": "Aylar, her güne notlar, sayaç ve kronometre"}},
+  {"id": "melodium", "name": "Melodium", "repository": "MuratBicici/Melodium", "summary": {"en": "What is playing: cover, controls, the sound's waves on the bar", "tr": "Çalan şarkı: kapak, denetim, çubukta sesin dalgaları"}},
+  {"id": "nuntium", "name": "Nuntium", "repository": "MuratBicici/Nuntium", "summary": {"en": "The notifications of Windows in a panel, and Do Not Disturb", "tr": "Windows bildirimleri bir panelde, ve rahatsız etme"}},
+  {"id": "questium", "name": "Questium", "repository": "MuratBicici/Questium", "summary": {"en": "Search: apps, files, windows, settings, sums, the clipboard and emoji", "tr": "Arama: uygulamalar, dosyalar, pencereler, ayarlar, hesap, pano ve emoji"}},
+  {"id": "sonium", "name": "Sonium", "repository": "MuratBicici/Sonium", "summary": {"en": "Sound: the main volume, the outputs and every app's own volume", "tr": "Ses: ana ses, çıkış aygıtları ve her uygulamanın kendi sesi"}},
+  {"id": "tapetium", "name": "Tapetium", "repository": "MuratBicici/Tapetium", "summary": {"en": "Full-screen wallpaper gallery", "tr": "Tam ekran duvar kağıdı galerisi"}},
+  {"id": "trayium", "name": "Trayium", "repository": "MuratBicici/Trayium", "summary": {"en": "The notification area's icons, for a desktop without the Windows taskbar", "tr": "Windows görev çubuğu olmadan da bildirim alanının simgeleri"}},
+  {"id": "vitalium", "name": "Vitalium", "repository": "MuratBicici/Vitalium", "summary": {"en": "Processor, memory, graphics, battery and the apps that use them", "tr": "İşlemci, bellek, ekran kartı, pil ve onları kullanan uygulamalar"}}
+]

@@ -1,17 +1,42 @@
 import QtQuick
 import Ium
 
-// Corium's window: the modules it runs with the way to their settings, and its own settings: the bar, the look and the updates of them all
+// Corium's window: the modules it runs with the way to their settings, adding and removing modules, and its own settings: the bar, the look
+// and the updates of them all
 Item {
     id: root
     readonly property var t: i18n.t
     readonly property var c: theme.colors
     property bool fromBottom: true               // the card grows from the tray
-    property string panel: ""                    // "" or "settings"
+    property string panel: ""                    // "", "settings" or "add"
     property bool active: false
     property real shown: 0
 
     function faded(hex, a) { const q = Qt.color(hex); return Qt.rgba(q.r, q.g, q.b, a) }
+
+    function room(bytes) { return bytes > 0 ? Math.round(bytes / 1048576) + " MB" : "…" }
+
+    // Something to say above the modules, with what can be done about it
+    component Word: Rectangle {
+        id: word
+        property string text: ""
+        property string yes: ""
+        property string no: ""
+        signal agreed()
+        signal declined()
+        width: parent ? parent.width : 0; height: said.height + 28; radius: 18
+        color: Qt.tint(root.c.surface, root.faded(root.c.accent, 0.16))
+        Column {
+            id: said
+            x: 16; y: 14; width: parent.width - 32; spacing: 10
+            Label { width: parent.width; wrapMode: Text.Wrap; text: word.text }
+            Flow {
+                width: parent.width; spacing: 8; visible: word.yes !== "" || word.no !== ""
+                Pill { objectName: word.objectName + "_yes"; visible: text !== ""; implicitHeight: 32; side: 14; strong: true; text: word.yes; onClicked: word.agreed() }
+                Pill { objectName: word.objectName + "_no"; visible: text !== ""; implicitHeight: 32; side: 14; text: word.no; onClicked: word.declined() }
+            }
+        }
+    }
 
     // --- called by the window ---
     function prepare() { closing.stop(); shown = 0; panel = ""; active = true; forceActiveFocus(); opening.restart() }
@@ -29,7 +54,7 @@ Item {
     Rectangle {
         id: card
         objectName: "card"
-        readonly property real wanted: (root.panel ? options.wanted : body.height) + 32
+        readonly property real wanted: (root.panel === "add" ? adding.wanted : root.panel ? options.wanted : body.height) + 32
         width: root.width - 24; height: Math.min(root.height - 24, wanted)
         x: 12; y: root.fromBottom ? root.height - height - 12 + (1 - root.shown) * 30 : 12 - (1 - root.shown) * 30
         opacity: Math.min(1, root.shown * 1.4); scale: 0.93 + 0.07 * root.shown; transformOrigin: root.fromBottom ? Item.Bottom : Item.Top
@@ -60,6 +85,32 @@ Item {
                     text: root.t.updates_waiting.replace("{n}", waiting); onClicked: root.panel = "settings"
                 }
             }
+            Column {
+                id: words
+                readonly property var apart: modules.apart
+                width: parent.width; spacing: 8
+                visible: corium.came.length > 0 || apart.moving !== "" || apart.stuck.length > 0 || apart.names.length > 0
+                Word {
+                    objectName: "came"
+                    visible: corium.came.length > 0; text: root.t.came.replace("{names}", corium.came.join(", "))
+                    yes: settings.values.bar ? "" : root.t.came_bar; no: root.t.came_ok
+                    onAgreed: { settings.write("bar", true); corium.greeted() }
+                    onDeclined: corium.greeted()
+                }
+                Word { objectName: "moving"; visible: words.apart.moving !== ""; text: root.t.apart_moving.replace("{name}", words.apart.moving) }
+                Word {
+                    objectName: "stuck"
+                    visible: words.apart.stuck.length > 0 && !words.apart.moving; text: root.t.apart_stuck.replace("{names}", words.apart.stuck.join(", "))
+                    no: root.t.came_ok; onDeclined: modules.seen()
+                }
+                Word {
+                    objectName: "apart"
+                    visible: words.apart.names.length > 0 && !words.apart.moving
+                    text: root.t.apart.replace("{names}", words.apart.names.join(", ")).replace("{size}", root.room(words.apart.size))
+                    yes: root.t.apart_go; no: root.t.apart_keep
+                    onAgreed: modules.moveIn(); onDeclined: modules.keepApart()
+                }
+            }
             Label { id: modulesLabel; x: 4; dim: true; text: root.t.modules }
             Label {
                 id: noModules
@@ -69,7 +120,8 @@ Item {
             Flickable {  // the modules; scrolls once there are more than the screen holds
                 id: list
                 objectName: "moduleList"
-                readonly property real room: root.height - 24 - 32 - head.height - modulesLabel.height - 2 * body.spacing
+                readonly property real room: root.height - 24 - 32 - head.height - modulesLabel.height - addButton.height - 3 * body.spacing
+                                             - (words.visible ? words.height + body.spacing : 0)
                                              - (noModules.visible ? noModules.height + body.spacing : 0)
                 width: parent.width; height: Math.min(rows.height, Math.max(120, room))
                 contentHeight: rows.height; clip: contentHeight > height + 1
@@ -83,9 +135,15 @@ Item {
                             required property var modelData
                             objectName: "module_" + modelData.id
                             width: rows.width; height: 56; radius: 18
-                            color: root.faded(root.c.surface, 0.85)
+                            color: root.faded(press.containsMouse ? root.c.hover : root.c.surface, 0.85)
+                            Behavior on color { ColorAnimation { duration: 140 } }
+                            MouseArea {
+                                id: press
+                                anchors.fill: parent; enabled: modelData.state === "hosted"; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor; onClicked: modules.open(modelData.id, "show")
+                            }
                             Column {
-                                anchors { left: parent.left; leftMargin: 16; right: own.visible ? own.left : toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                anchors { left: parent.left; leftMargin: 16; right: own.visible ? own.left : take.visible ? take.left : toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                                 spacing: 2
                                 Label { text: modelData.name + "  " + modelData.version }
                                 Label {
@@ -100,6 +158,13 @@ Item {
                                 visible: modelData.settings; icon: "settings"; implicitHeight: 32
                                 anchors { right: toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                                 onClicked: { const p = own.mapToGlobal(0, 0); modules.open(modelData.id, "settings", p.x, p.y, own.width, own.height) }
+                            }
+                            Pill {  // it runs on its own: in here with it
+                                id: take
+                                objectName: "take_" + modelData.id
+                                visible: modelData.state === "alone"; text: root.t.take; implicitHeight: 32; side: 13
+                                anchors { right: toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                onClicked: modules.take(modelData.id)
                             }
                             Switch {
                                 id: toggle
@@ -118,6 +183,60 @@ Item {
                     gradient: Gradient { GradientStop { position: 0; color: root.faded(root.c.base, 0) } GradientStop { position: 1; color: root.c.base } }
                 }
             }
+            Pill { id: addButton; objectName: "addButton"; icon: "plus"; text: root.t.add; implicitHeight: 38; anchors.horizontalCenter: parent.horizontalCenter; onClicked: root.panel = "add" }
+        }
+
+        // --- ADDING AND REMOVING MODULES ---
+        SettingsPage {
+            id: adding
+            objectName: "addPage"
+            x: 16; y: 16; width: parent.width - 32; height: parent.height - 32; shared: false; title: root.t.add_title
+            opacity: root.panel === "add" ? 1 : 0; visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+            onBack: { root.panel = ""; root.forceActiveFocus() }
+            Label { x: 4; width: parent.width - 8; wrapMode: Text.Wrap; dim: true; text: root.t.add_hint }
+            Column {
+                width: parent.width; spacing: 8
+                Repeater {
+                    model: catalog.entries
+                    Rectangle {
+                        id: offerRow
+                        required property var modelData
+                        readonly property string state_: modelData.state
+                        readonly property string what: ["failed", "unpublished", "newer"].indexOf(state_) >= 0 ? "again" : state_
+                        objectName: "catalog_" + modelData.id
+                        width: parent.width; height: about.height + 24; radius: 18; color: root.faded(root.c.surface, 0.85)
+                        Column {
+                            id: about
+                            anchors { left: parent.left; leftMargin: 16; right: act.visible ? act.left : parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                            spacing: 2
+                            Label { text: offerRow.modelData.name }
+                            Label { width: parent.width; dim: true; wrapMode: Text.Wrap; text: offerRow.modelData.summary[i18n.language] || offerRow.modelData.summary.en }
+                            Label {
+                                width: parent.width; dim: true; wrapMode: Text.Wrap; visible: text !== ""
+                                color: offerRow.state_ === "failed" ? root.c.accent2 : root.c.accent
+                                text: (root.t["is_" + offerRow.state_] || "").replace("{part}", Math.round(offerRow.modelData.part * 100))
+                            }
+                        }
+                        Pill {
+                            id: act
+                            objectName: "act_" + offerRow.modelData.id
+                            property bool sure: false
+                            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                            visible: text !== ""; implicitHeight: 32; side: 14; strong: offerRow.state_ === "get" || sure
+                            text: sure ? root.t.do_sure : root.t["do_" + offerRow.what] || ""
+                            onClicked: {
+                                const id = offerRow.modelData.id
+                                if (offerRow.state_ === "ours") { if (sure) catalog.remove(id); else { sure = true; doubt.restart() } }
+                                else if (offerRow.state_ === "apart") modules.moveIn(id)
+                                else if (offerRow.state_ === "alone") modules.take(id)
+                                else catalog.add(id)
+                            }
+                            Timer { id: doubt; interval: 3000; onTriggered: act.sure = false }
+                        }
+                    }
+                }
+            }
         }
 
         // --- SETTINGS ---
@@ -125,7 +244,7 @@ Item {
             id: options
             objectName: "settingsPage"
             x: 16; y: 16; width: parent.width - 32; height: parent.height - 32
-            opacity: root.panel ? 1 : 0; visible: opacity > 0
+            opacity: root.panel === "settings" ? 1 : 0; visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 200 } }
             onBack: { root.panel = ""; root.forceActiveFocus() }
             SettingsGroup {

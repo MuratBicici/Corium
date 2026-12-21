@@ -1,8 +1,8 @@
 {
   "id": "corium",
   "name": "Corium",
-  "version": "0.2.0",
-  "engine": "0.3.0",
+  "version": "0.3.0",
+  "engine": "0.3.1",
   "update": "MuratBicici/Corium",
   "icon": "icon.png",
   "summary": { "en": "Runs the ium modules together and gives them a bar", "tr": "ium modüllerini birlikte çalıştırır ve onlara bir çubuk verir" },

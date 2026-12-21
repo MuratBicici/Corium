@@ -1,6 +1,6 @@
-; iscc /DVersion=0.2.0 packaging\corium.iss   (after PyInstaller)
+; iscc /DVersion=0.3.0 packaging\corium.iss   (after PyInstaller)
 #ifndef Version
-  #define Version "0.2.0"
+  #define Version "0.3.0"
 #endif
 
 [Setup]
@@ -67,10 +67,34 @@ begin
   Result := Running;
 end;
 
+procedure RemoveOwnModules();  // the ones without a program of their own: nobody could start them any more. Their settings stay
+var
+  Found: TFindRec;
+  Root: String;
+begin
+  Root := ExpandConstant('{localappdata}\ium\');
+  if FindFirst(Root + 'packs\*', Found) then
+  try
+    repeat
+      if (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Found.Name <> '.') and (Found.Name <> '..')
+        and FileExists(Root + 'packs\' + Found.Name + '\host.txt') then
+      begin
+        DeleteFile(Root + 'modules\' + Found.Name + '.json');
+        DelTree(Root + 'packs\' + Found.Name, True, True, True);
+      end;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
   if Step = usPostUninstall then
+  begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Corium');
+    RemoveOwnModules();
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

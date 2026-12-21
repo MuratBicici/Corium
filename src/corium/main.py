@@ -1,17 +1,22 @@
 """Puts the engine, the hosted modules, the bar and the tray together."""
 
+import sys
 from pathlib import Path
 from typing import ClassVar
 
+from iumkit import autostart, launch
+from iumkit.app import launch_command
 from iumkit.manifest import Manifest
 from iumkit.module import Module, run
+from iumkit.offer import BESIDE
 from iumkit.updates import Subject
-from PySide6.QtCore import QRect, QTimer
+from PySide6.QtCore import Property, QRect, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu
 
 from .bar import Bar, Piece
-from .hosting import Modules
+from .catalog import Catalog
+from .hosting import ALONE, Modules
 from .tasks import Tasks
 
 HERE = Path(__file__).resolve().parent
@@ -43,14 +48,18 @@ def own_pieces(own: list[Piece], guests: list[Piece]) -> list[Piece]:
 class Corium(Module):
     """The host: the other modules get Corium's colours, their tray menus live in Corium's and their pieces on its bar."""
 
-    defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "strip": True, "pinned": [], "order": [], "pins_taken": False}
+    defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "strip": True, "pinned": [], "order": [], "pins_taken": False,
+                                "arrived": False, "apart_kept": []}
     trims = False  # the modules and the bar live in this process too: trimming it after every window would slow them all
     menu = (("tray_open", "show"), ("tray_bar", "bar"), ("settings", "settings"))
+    greeting = Signal()
 
     def __init__(self, qt, manifest=None, folder=HERE, find=None) -> None:
         self.modules: Modules | None = None
         super().__init__(qt, manifest or Manifest.load(HERE / "module.json"), folder)
         self.modules = Modules(self, qt, self.settings, **({"find": find} if find else {}))
+        self.catalog = Catalog(self.modules, self.settings)
+        self._came: list[str] = []  # modules that were here before Corium, until the user has read about it
         self._cards = None  # Nuntium's, once a card of ours was shown there
         self._guest_actions: list[QAction] = []
         self._guest_menus: list[QMenu] = []
@@ -107,8 +116,37 @@ class Corium(Module):
 
     def _start(self) -> None:
         self.modules.start()
+        if not self.settings.get("arrived"):
+            self._arrive()
         self._pieces()
         self._show_bar()
+
+    # --- the first start: the modules that were installed before Corium ---
+    def _arrive(self) -> None:
+        """They come in, also when they run on their own right now. Who got here from a module wanted two small programs
+        together, not a bar along the top of the screen: it stays off, and Corium's window offers it."""
+        self.settings.set("arrived", True)
+        self.theme.family.set("host_offered", True)  # should Corium go again one day, the modules do not ask for it
+        if BESIDE in sys.argv:
+            self.settings.set("bar", False)
+        guests = [g for g in self.modules.guests() if g.packed]
+        self._came = [g.name for g in guests]
+        for guest in guests:
+            if guest.state == ALONE:
+                self.modules.take(guest.id)
+        self.greeting.emit()
+
+    came = Property("QStringList", lambda self: self._came, notify=greeting)
+
+    @Slot()
+    def greeted(self) -> None:
+        self._came = []
+        self.greeting.emit()
+
+    def start_with_windows(self) -> None:
+        """For the modules: one that started with Windows runs inside Corium now."""
+        if launch.current is not None:
+            autostart.enable(self.manifest.name, launch_command(self.manifest, "--wait"))
 
     def _pieces(self) -> None:
         guests = [piece for guest in self.modules.hosted() for piece in pieces_of(guest.module)]
@@ -130,7 +168,7 @@ class Corium(Module):
             super().handle(command)
 
     def context(self):
-        return {"modules": self.modules, "corium": self, "tasks": self.tasks}
+        return {"modules": self.modules, "catalog": self.catalog, "corium": self, "tasks": self.tasks}
 
     def area(self, command: str):
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()

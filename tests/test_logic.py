@@ -1,11 +1,17 @@
 """Hosting without a screen: a made-up module package is found, started inside Corium, switched off and on, and let go."""
 
+import functools
 import itertools
+import json
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +24,8 @@ from iumkit.store import Settings, write_json
 from iumkit.theme import Theme
 from PySide6.QtCore import QCoreApplication, QObject, QRect
 
+from corium import hosting as hosting_module
+from corium.catalog import Catalog
 from corium.hosting import ALONE, BROKEN, HOSTED, OFF, STOPPED, Modules
 from corium.main import CARD, WIDTH, Corium, place
 
@@ -32,10 +40,14 @@ def wait(check, seconds=5):
     return check()
 
 
+def ask(command: str, module: str = "fake") -> subprocess.Popen:
+    script = "import sys; from iumkit.app import Instance; from iumkit.paths import module_root; i = sys.argv[2]; sys.exit(0 if Instance(i, module_root(i)).send(sys.argv[1]) else 1)"
+    return subprocess.Popen([sys.executable, "-c", script, command, module], env=os.environ)
+
+
 def send(command: str) -> bool:
     """What `fake --<command>` does, from another process as in real use. Corium keeps handling events meanwhile."""
-    script = "import sys; from iumkit.app import Instance; from iumkit.paths import module_root; sys.exit(0 if Instance('fake', module_root('fake')).send(sys.argv[1]) else 1)"
-    process = subprocess.Popen([sys.executable, "-c", script, command], env=os.environ)
+    process = ask(command)
     wait(lambda: process.poll() is not None, 20)
     return process.returncode == 0
 
@@ -201,7 +213,7 @@ def installed(qt, tmp_path, monkeypatch):
 
 
 def hosting(qt, tmp_path):
-    return Modules(Host(), qt, Settings(tmp_path / "corium-settings.json", {"hosted": {}}))
+    return Modules(Host(), qt, Settings(tmp_path / "corium-settings.json", {"hosted": {}, "apart_kept": []}))
 
 
 def test_an_installed_module_runs_from_its_pack_and_moves_to_a_newer_one(qt, tmp_path, installed):
@@ -247,6 +259,138 @@ def test_a_module_alone_looks_after_its_own_updates(qt, tmp_path, installed):
     modules.start()
     assert modules.entries[0]["state"] == ALONE and modules.subjects() == []
     own.release()
+
+
+# --- modules that belong to Corium ---
+@pytest.fixture
+def program(tmp_path, installed, monkeypatch):
+    """The module's own program as an installer leaves it: code, .exe and uninstaller. `run` is what the uninstaller does."""
+    folder = tmp_path / "Programs" / "Packed"
+    shutil.copytree(installed, folder / "pack" / "packed")
+    for name in ("Packed.exe", "unins000.exe"):
+        (folder / name).write_bytes(b"x" * 1000)
+    registry.register(Manifest.load(installed / "module.json"), str(folder / "Packed.exe"), str(folder / "pack"))
+    ran = []
+
+    def run(command, **_more):
+        ran.append(command)
+        assert ask("quit", "packed").wait(20) == 0  # as the real one does; it is not for Corium, which runs the module meanwhile
+        shutil.rmtree(folder)
+
+    monkeypatch.setattr(hosting_module.subprocess, "run", run)
+    return SimpleNamespace(folder=folder, ran=ran)
+
+
+def test_corium_keeps_a_module_whose_own_program_goes(qt, tmp_path, program):
+    fetch(tmp_path, "1.1.0")
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    (guest,) = modules.hosted()
+    assert wait(lambda: modules.apart["size"] > 2000) and modules.apart["names"] == ["Packed"] and not guest.ours
+    write_json(module_root("packed") / "notes.json", {"mine": 1})
+    modules.moveIn()
+    assert modules.apart["moving"] == "Packed" and guest.state == HOSTED and guest.version == "1.1.0"
+    assert wait(lambda: not modules.apart["moving"])
+    assert program.ran == [[str(program.folder / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]] and not program.folder.exists()
+    assert guest.ours and guest.state == HOSTED and modules.apart["names"] == [] and modules.apart["stuck"] == []
+    assert (packs.folder("packed") / "host.txt").read_text() == "corium"  # the uninstaller of the module looks for this
+    assert [(s.id, s.whole, s.packed) for s in modules.subjects()] == [("packed", False, True)]
+    modules.stop_all()
+    later = hosting(qt, tmp_path)  # Corium's next start
+    later.start()
+    assert [(g.version, g.ours, g.state) for g in later.guests()] == [("1.1.0", True, HOSTED)]
+    later.remove("packed")
+    assert later.entries == [] and not packs.folder("packed").exists() and registry.installed() == []
+    assert (module_root("packed") / "notes.json").is_file()
+
+
+def test_a_program_that_cannot_be_removed_and_one_that_may_stay(qt, tmp_path, program, monkeypatch):
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    monkeypatch.setattr(hosting_module, "uninstall", lambda *_: (_ for _ in ()).throw(RuntimeError("no")))
+    modules.moveIn("packed")
+    assert wait(lambda: modules.apart["stuck"] == ["Packed"])
+    assert modules.hosted()[0].ours and modules.apart["names"] == []  # it runs from Corium's copy all the same
+    modules.seen()
+    assert modules.apart["stuck"] == []
+    # its own installer again: then it has a program of its own again
+    registry.register(Manifest.load(program.folder / "pack" / "packed" / "module.json"), str(program.folder / "Packed.exe"), str(program.folder / "pack"), always=True)
+    assert wait(lambda: modules.apart["names"] == ["Packed"]) and not (packs.folder("packed") / "host.txt").exists()
+    modules.keepApart()
+    assert modules.apart["names"] == [] and modules.hosted()
+    modules.stop_all()
+
+
+def test_a_module_on_its_own_is_asked_to_come_in(qt, tmp_path, installed):
+    register(installed)
+    script = ("from PySide6.QtCore import QCoreApplication; from iumkit.app import Instance; from iumkit.paths import module_root; a = QCoreApplication([]);"
+              "i = Instance('packed', module_root('packed')); assert i.claim('show'); i.received.connect(lambda c: a.quit() if c == 'quit' else None); print('up', flush=True); a.exec(); i.release()")
+    alone = subprocess.Popen([sys.executable, "-c", script], env=os.environ, stdout=subprocess.PIPE, text=True)
+    assert alone.stdout.readline().strip() == "up"
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    assert modules.entries[0]["state"] == ALONE
+    modules.take("packed")
+    assert wait(lambda: modules.entries[0]["state"] == HOSTED, 10) and alone.wait(5) == 0
+    modules.stop_all()
+
+
+@pytest.fixture
+def shop(qt, tmp_path, installed, monkeypatch):
+    """Corium's list of modules with a server on this computer behind it."""
+    web = tmp_path / "web"
+    web.mkdir()
+    quiet = type("Quiet", (SimpleHTTPRequestHandler,), {"log_message": lambda *_: None})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(quiet, directory=str(web)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("IUM_UPDATES", f"http://127.0.0.1:{server.server_port}")
+
+    def publish(version, engine=engine_version):
+        folder = tmp_path / f"project-{version}" / "src" / "packed"
+        shutil.copytree(code(tmp_path, version), folder)
+        write_json(folder / "module.json", {**Manifest.load(folder / "module.json").__dict__, "engine": engine, "bar": [], "commands": ["show"], "needs": []})
+        releases = web / "Someone" / "Packed" / "releases"
+        feed = release.make(folder.parents[1], releases / "download" / f"v{version}")
+        (releases / "latest" / "download").mkdir(parents=True, exist_ok=True)
+        shutil.copy(feed, releases / "latest" / "download")
+
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    settings = Settings(tmp_path / "corium-settings.json", {"hosted": {"packed": False}, "apart_kept": []})
+    catalog = Catalog(modules, settings, known=[{"id": "packed", "name": "Packed", "repository": "Someone/Packed", "summary": {"en": "x"}}])
+    yield SimpleNamespace(catalog=catalog, modules=modules, publish=publish, state=lambda: catalog.entries[0]["state"])
+    modules.stop_all()
+    server.shutdown()
+
+
+def test_a_module_is_added_from_the_list_and_removed_again(shop):
+    assert shop.state() == "get"
+    shop.catalog.add("packed")
+    assert shop.state() == "loading" and wait(lambda: shop.state() == "unpublished")
+    shop.publish("3.0.0", engine="9.0.0")
+    shop.catalog.add("packed")
+    assert wait(lambda: shop.state() == "newer")  # Corium first
+    shop.publish("1.4.0")
+    shop.catalog.add("packed")
+    assert wait(lambda: shop.state() == "ours")
+    (guest,) = shop.modules.hosted()
+    assert guest.version == "1.4.0" and guest.ours and registry.installed()[0]["host"] == "corium"
+    shop.catalog.remove("packed")
+    assert shop.state() == "get" and registry.installed() == [] and shop.modules.guests() == []
+    shop.catalog.remove("packed")
+    shop.catalog.add("nobody")
+    assert shop.state() == "get"
+
+
+def test_the_list_is_what_the_modules_say_about_themselves():
+    known = json.loads((Path(hosting_module.__file__).parent / "catalog.json").read_text(encoding="utf-8"))
+    assert len({e["id"] for e in known}) == 10
+    family = Path(__file__).resolve().parents[2]
+    for entry in known:
+        file = family / entry["id"] / "src" / entry["id"] / "module.json"
+        if file.is_file():  # not on the build server
+            said = json.loads(file.read_text(encoding="utf-8"))
+            assert (said["name"], said["update"], said["summary"]) == (entry["name"], entry["repository"], entry["summary"])
 
 
 def test_corium_updates_its_guests_and_itself_when_nothing_is_open():

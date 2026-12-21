@@ -5,7 +5,8 @@ so they start once, use one set of colours and live in one tray menu. Part of th
 
 - Finds the installed ium modules by itself and runs them inside Corium
 - A module that is already running on its own is left alone
-- Every module can be switched off in Corium's window, and its settings opened from there
+- Every module can be opened, switched off and set up from Corium's window
+- Adds modules from a list and removes them again; each is a small download, not a program of its own
 - Keeps itself and the modules it runs up to date
 - One place for the look of the whole family: dark, light or like Windows, the wallpaper's colours or your own
 - The modules' tray menus move into Corium's tray menu
@@ -35,6 +36,14 @@ from its pack, on its own engine; the module's program is not started.
 Once a day Corium looks on GitHub for new versions of itself and of its modules. It changes a module over while that module's window is closed,
 and starts itself again when no window is open. In the settings this can be turned into a question (a card from Nuntium, or a message from the tray icon) or
 switched off. When a new version does not start, the one before it runs again. A module that runs on its own looks after itself.
+
+### Somebody who had modules before Corium
+
+On its first start Corium takes in the modules that are installed already, also those running on their own at that moment, and starts with Windows in their
+place. Their own programs are then only taking room: Corium offers to remove them (it keeps the module's code and runs the module's own uninstaller). Notes and
+settings stay where they are. Reached from a module's card, Corium starts without its bar and only offers it.
+
+A module that belongs to Corium goes with Corium when Corium is uninstalled. Its settings stay on the computer.
 
 ## Opening it
 
