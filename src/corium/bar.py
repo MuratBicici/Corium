@@ -161,6 +161,7 @@ class Bar(QObject):
         self._again.timeout.connect(self._register_again)
         self._filter = Messages(self)
         self._strip = Strip(self)
+        self._fills = True
         QCoreApplication.instance().installNativeEventFilter(self._filter)
         QGuiApplication.instance().primaryScreenChanged.connect(self._primary_changed)
 
@@ -177,8 +178,18 @@ class Bar(QObject):
         for window in self._windows:
             window.show()
         self.shown = True
-        self._strip.start()
+        self.fill_gaps(self._fills)
         return True
+
+    def fill_gaps(self, on: bool) -> None:
+        """Whether the gaps between the capsules fill while a window leans against the bar."""
+        self._fills = on
+        if on and self.shown:
+            self._strip.start()
+        elif not on:
+            self._strip.stop()
+            for window in self._windows:
+                window.fill_gaps(False)
 
     def hide(self) -> None:
         self._strip.stop()

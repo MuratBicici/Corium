@@ -1,7 +1,7 @@
 import QtQuick
 import Ium
 
-// Corium's window: the modules it runs, and its settings
+// Corium's window: the modules it runs with the way to their settings, and its own settings: the bar, the look and the updates of them all
 Item {
     id: root
     readonly property var t: i18n.t
@@ -29,7 +29,7 @@ Item {
     Rectangle {
         id: card
         objectName: "card"
-        readonly property real wanted: (root.panel ? options.height : body.height) + 32
+        readonly property real wanted: (root.panel ? options.wanted : body.height) + 32
         width: root.width - 24; height: Math.min(root.height - 24, wanted)
         x: 12; y: root.fromBottom ? root.height - height - 12 + (1 - root.shown) * 30 : 12 - (1 - root.shown) * 30
         opacity: Math.min(1, root.shown * 1.4); scale: 0.93 + 0.07 * root.shown; transformOrigin: root.fromBottom ? Item.Bottom : Item.Top
@@ -51,7 +51,14 @@ Item {
                 id: head
                 width: parent.width; height: 34
                 Label { x: 4; anchors.verticalCenter: parent.verticalCenter; text: system.name; font { pixelSize: 21; weight: Font.Bold } }
-                Pill { objectName: "settingsButton"; icon: "settings"; implicitHeight: 32; anchors.right: parent.right; onClicked: root.panel = "settings" }
+                Pill { id: gear; objectName: "settingsButton"; icon: "settings"; implicitHeight: 32; anchors.right: parent.right; onClicked: root.panel = "settings" }
+                Pill {  // something to decide about; an update that installs itself needs no word
+                    objectName: "updatesButton"
+                    readonly property int waiting: system.updates.entries.filter(e => ["available", "setup"].indexOf(e.state) >= 0).length
+                    visible: waiting > 0; strong: true; implicitHeight: 32; side: 13
+                    anchors { right: gear.left; rightMargin: 8 }
+                    text: root.t.updates_waiting.replace("{n}", waiting); onClicked: root.panel = "settings"
+                }
             }
             Label { id: modulesLabel; x: 4; dim: true; text: root.t.modules }
             Label {
@@ -78,7 +85,7 @@ Item {
                             width: rows.width; height: 56; radius: 18
                             color: root.faded(root.c.surface, 0.85)
                             Column {
-                                anchors { left: parent.left; leftMargin: 16; right: toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                anchors { left: parent.left; leftMargin: 16; right: own.visible ? own.left : toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                                 spacing: 2
                                 Label { text: modelData.name + "  " + modelData.version }
                                 Label {
@@ -86,6 +93,13 @@ Item {
                                     color: modelData.state === "broken" ? root.c.accent2 : root.c.muted
                                     text: root.t["state_" + modelData.state] || modelData.state
                                 }
+                            }
+                            Pill {  // the module's own settings
+                                id: own
+                                objectName: "settings_" + modelData.id
+                                visible: modelData.settings; icon: "settings"; implicitHeight: 32
+                                anchors { right: toggle.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                onClicked: { const p = own.mapToGlobal(0, 0); modules.open(modelData.id, "settings", p.x, p.y, own.width, own.height) }
                             }
                             Switch {
                                 id: toggle
@@ -107,29 +121,17 @@ Item {
         }
 
         // --- SETTINGS ---
-        Loader {
+        SettingsPage {
             id: options
-            active: root.panel !== "" || opacity > 0
-            x: 16; y: 16; width: parent.width - 32
+            objectName: "settingsPage"
+            x: 16; y: 16; width: parent.width - 32; height: parent.height - 32
             opacity: root.panel ? 1 : 0; visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: 200 } }
-            sourceComponent: Column {
-                spacing: 22
-                Item {
-                    width: parent.width; height: 34
-                    Pill { objectName: "backButton"; icon: "back"; implicitHeight: 32; onClicked: { root.panel = ""; root.forceActiveFocus() } }
-                    Label { x: 46; anchors.verticalCenter: parent.verticalCenter; text: root.t.settings; font { pixelSize: 21; weight: Font.Bold } }
-                }
-                Column {
-                    width: parent.width; spacing: 6
-                    Item {
-                        width: parent.width; height: 26
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: root.t.bar }
-                        Switch { objectName: "barSwitch"; anchors.right: parent.right; on: settings.values.bar; onToggled: on => settings.write("bar", on) }
-                    }
-                    Label { dim: true; width: parent.width; wrapMode: Text.Wrap; text: root.t.bar_hint }
-                }
-                GeneralSettings { width: parent.width }
+            onBack: { root.panel = ""; root.forceActiveFocus() }
+            SettingsGroup {
+                title: root.t.bar
+                SettingSwitch { key: "bar"; text: root.t.bar_show; hint: root.t.bar_hint }
+                SettingSwitch { key: "strip"; enabled: settings.values.bar; text: root.t.strip; hint: root.t.strip_hint }
             }
         }
     }

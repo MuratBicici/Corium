@@ -6,17 +6,20 @@ import subprocess
 import sys
 import textwrap
 import time
+from types import SimpleNamespace
 
 import pytest
 from iumkit import __version__ as engine_version
+from iumkit import launch, packs, registry, release
 from iumkit.app import Instance
+from iumkit.manifest import Manifest
 from iumkit.paths import module_root
 from iumkit.store import Settings, write_json
 from iumkit.theme import Theme
-from PySide6.QtCore import QCoreApplication, QRect
+from PySide6.QtCore import QCoreApplication, QObject, QRect
 
 from corium.hosting import ALONE, BROKEN, HOSTED, OFF, STOPPED, Modules
-from corium.main import WIDTH, place
+from corium.main import CARD, WIDTH, Corium, place
 
 numbers = itertools.count()
 
@@ -152,6 +155,129 @@ def test_an_installer_can_ask_a_hosted_module_to_quit(qt, tmp_path, package):
     assert send("quit")
     assert wait(lambda: guest.state == STOPPED)
     assert Instance("fake", module_root("fake")).claim("show") is True
+
+
+# --- modules as installed programs: their code comes from packs ---
+def code(tmp_path, version, broken=False):
+    """The pack folder of a module called `packed`, as it lies beside its program."""
+    package = tmp_path / f"packed-{version}" / "packed"
+    (package / "lang").mkdir(parents=True, exist_ok=True)
+    (package / "__init__.py").write_text("")
+    write_json(package / "lang" / "en.json", {})
+    write_json(package / "module.json", {"id": "packed", "name": "Packed", "version": version, "engine": engine_version, "commands": ["show", "settings"],
+                                         "entry": "packed.main:Packed", "update": "Someone/Packed"})
+    (package / "main.py").write_text("raise RuntimeError('no')" if broken else textwrap.dedent("""
+        from pathlib import Path
+        from iumkit.manifest import Manifest
+        from iumkit.module import Module
+        HERE = Path(__file__).resolve().parent
+
+        class Packed(Module):
+            def __init__(self, qt, manifest=None, folder=HERE, host=None):
+                super().__init__(qt, manifest or Manifest.load(HERE / "module.json"), folder, host=host)
+    """))
+    return package
+
+
+def fetch(tmp_path, version, **more):
+    archive, _ = release.make_pack(code(tmp_path, version, **more), tmp_path / "out")
+    return packs.install(archive, "packed", version)
+
+
+def register(package, always=False):
+    registry.register(Manifest.load(package / "module.json"), sys.executable, str(package.parent), always=always)
+
+
+@pytest.fixture
+def installed(qt, tmp_path, monkeypatch):
+    """Corium as a packaged program, with one module installed beside it."""
+    own = code(tmp_path, "1.0.0")
+    monkeypatch.setattr(launch, "current", packs.Pack("corium", "0.2.0", tmp_path))
+    path = list(sys.path)
+    yield own
+    sys.path[:] = path
+    for name in [n for n in sys.modules if n.split(".")[0] == "packed"]:
+        del sys.modules[name]
+
+
+def hosting(qt, tmp_path):
+    return Modules(Host(), qt, Settings(tmp_path / "corium-settings.json", {"hosted": {}}))
+
+
+def test_an_installed_module_runs_from_its_pack_and_moves_to_a_newer_one(qt, tmp_path, installed):
+    register(installed)
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    (guest,) = modules.hosted()
+    assert guest.version == "1.0.0" and guest.module.folder == installed
+    assert [(s.id, s.version, s.repository, s.packed) for s in modules.subjects()] == [("packed", "1.0.0", "Someone/Packed", True)]
+    fetch(tmp_path, "1.1.0")
+    before = guest.module
+    modules.renew("packed")
+    assert guest.state == HOSTED and guest.module is not before and guest.module.manifest.version == "1.1.0" and guest.version == "1.1.0"
+    fetch(tmp_path, "1.2.0", broken=True)  # does not start: the one before runs on
+    modules.renew("packed")
+    assert guest.state == HOSTED and guest.version == "1.1.0" and packs.is_bad("packed", "1.2.0")
+    modules.setOn("packed", False)
+    fetch(tmp_path, "1.3.0")
+    modules.renew("packed")
+    assert guest.state == OFF and guest.version == "1.3.0"  # stays off, with its new number
+    modules.stop_all()
+
+
+def test_modules_installed_and_removed_while_corium_runs(qt, tmp_path, installed):
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    assert modules.entries == []
+    register(installed)  # what an installer does with --register
+    assert wait(lambda: [g.id for g in modules.hosted()] == ["packed"])
+    modules._stop(modules.hosted()[0], STOPPED)  # an installer replaces the program ...
+    register(installed, always=True)             # ... and says so, even with the same version
+    assert wait(lambda: [g.id for g in modules.hosted()] == ["packed"])
+    modules._stop(modules.hosted()[0], STOPPED)
+    registry.unregister("packed")
+    assert wait(lambda: modules.entries == [])
+
+
+def test_a_module_alone_looks_after_its_own_updates(qt, tmp_path, installed):
+    register(installed)
+    own = Instance("packed", module_root("packed"))
+    assert own.claim("show")
+    modules = hosting(qt, tmp_path)
+    modules.start()
+    assert modules.entries[0]["state"] == ALONE and modules.subjects() == []
+    own.release()
+
+
+def test_corium_updates_its_guests_and_itself_when_nothing_is_open():
+    """The rules alone: Corium is not built here (it needs a screen)."""
+    again, opened, renewed = [], {"packed"}, []
+
+    class Fake:
+        manifest = Manifest("corium", "Corium", "0.2.0", "0.3.0")
+        qt = window = None
+
+        class modules(QObject):
+            pass
+
+    modules = Fake.modules = Fake.modules()
+    modules.hosted = lambda: [SimpleNamespace(id="packed")]
+    modules.is_open = lambda module_id: module_id in opened
+    modules.renew = renewed.append
+    corium = type("Bare", (), {"manifest": Fake.manifest, "modules": modules})()
+    assert Corium.renew(corium, "packed", False) is False and Corium.renew(corium, "corium", False) is False
+    assert Corium.renew(corium, "packed", True) is True
+    assert wait(lambda: renewed == ["packed"]) and again == []
+
+
+def test_an_update_to_decide_about_is_told_on_nuntiums_card():
+    shown, asked = [], []
+    cards = SimpleNamespace(acted=SimpleNamespace(connect=lambda _slot: None), show=lambda key, card: shown.append((key, card)))
+    corium = SimpleNamespace(neighbour=lambda _id: SimpleNamespace(cards=cards), _cards=None, _acted=None, show_settings=lambda: asked.append(1),
+                             i18n=SimpleNamespace(text=lambda key, **values: values.get("names", key)))
+    Corium._updates_found(corium, ["Sonium", "Trayium"])
+    ((key, card),) = shown
+    assert key == CARD and card["text"] == "Sonium, Trayium" and [a["id"] for a in card["actions"]] == ["later", "look"]
 
 
 @pytest.mark.parametrize("anchor_y, from_bottom", [(0, False), (1060, True)])

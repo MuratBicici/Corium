@@ -1,25 +1,12 @@
 # pyinstaller packaging/corium.spec   ->   dist/Corium
-from pathlib import Path
+from iumkit.packaging import build
 
-import corium
-import iumkit
+# What the modules import: Corium runs them inside itself, so it has to have it (the same list is the extra `modules` in pyproject.toml)
+NEEDS = ("comtypes", "psutil", "winrt.system",
+         "winrt.windows.applicationmodel", "winrt.windows.applicationmodel.datatransfer", "winrt.windows.data.xml.dom", "winrt.windows.devices.bluetooth",
+         "winrt.windows.devices.enumeration", "winrt.windows.devices.radios", "winrt.windows.devices.wifi", "winrt.windows.foundation",
+         "winrt.windows.foundation.collections", "winrt.windows.media", "winrt.windows.media.control", "winrt.windows.networking",
+         "winrt.windows.networking.connectivity", "winrt.windows.security.credentials", "winrt.windows.storage.streams", "winrt.windows.ui.notifications",
+         "winrt.windows.ui.notifications.management")
 
-engine, module = Path(iumkit.__file__).parent, Path(corium.__file__).parent
-here = Path(SPECPATH)
-
-a = Analysis(
-    [str(here / "run.py")],
-    datas=[(str(module / "qml"), "corium/qml"), (str(module / "lang"), "corium/lang"), (str(module / "module.json"), "corium"),
-           (str(module / "icon.png"), "corium"), (str(engine / "qml"), "iumkit/qml"), (str(engine / "lang"), "iumkit/lang"),
-           (str(here.parent / "LICENSE"), "."), (str(here.parent / "THIRD_PARTY.md"), ".")],
-    hiddenimports=["PySide6.QtQuick", "PySide6.QtQml"],
-    excludes=["tkinter", "PySide6.QtTest", "PySide6.QtSql", "PySide6.QtDesigner", "PySide6.QtHelp", "PySide6.QtUiTools"],
-)
-# Parts of Qt that the window never loads
-unused = ("QtQuick/VirtualKeyboard", "QtQuick3D", "QtTest", "QtQuick/LocalStorage", "QtQuick/Particles", "VirtualKeyboard", "Qt6Designer", "libQt6Designer", "/translations/")
-keep = lambda entry: not any(part in entry[0].replace("\\", "/") for part in unused)
-a.binaries = [e for e in a.binaries if keep(e)]
-a.datas = [e for e in a.datas if keep(e)]
-
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Corium", console=False, upx=False, icon=str(here / "corium.ico"))
-COLLECT(exe, a.binaries, a.datas, name="Corium", upx=False)
+build("corium", SPECPATH, extra=NEEDS)

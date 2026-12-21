@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from iumkit.manifest import Manifest
 from iumkit.module import Module, run
+from iumkit.updates import Subject
 from PySide6.QtCore import QRect, QTimer
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu
@@ -15,6 +16,7 @@ from .tasks import Tasks
 
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
+CARD = "corium/updates"  # the key of our card on Nuntium
 
 
 def place(anchor: QRect, free: QRect) -> tuple[QRect, dict]:
@@ -41,26 +43,67 @@ def own_pieces(own: list[Piece], guests: list[Piece]) -> list[Piece]:
 class Corium(Module):
     """The host: the other modules get Corium's colours, their tray menus live in Corium's and their pieces on its bar."""
 
-    defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "pinned": [], "order": [], "pins_taken": False}
+    defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "strip": True, "pinned": [], "order": [], "pins_taken": False}
     trims = False  # the modules and the bar live in this process too: trimming it after every window would slow them all
     menu = (("tray_open", "show"), ("tray_bar", "bar"), ("settings", "settings"))
 
     def __init__(self, qt, manifest=None, folder=HERE, find=None) -> None:
+        self.modules: Modules | None = None
         super().__init__(qt, manifest or Manifest.load(HERE / "module.json"), folder)
         self.modules = Modules(self, qt, self.settings, **({"find": find} if find else {}))
+        self._cards = None  # Nuntium's, once a card of ours was shown there
         self._guest_actions: list[QAction] = []
         self._guest_menus: list[QMenu] = []
         self.tray.contextMenu().aboutToShow.connect(self._menus)
         self.bar = Bar(self.theme, self.i18n)
+        self.bar.fill_gaps(self.settings.get("strip"))
         # The genie (genie.py) is not used for now: Windows' own animation stays
         self.tasks = Tasks(self.i18n, self.settings)  # the open windows and the pinned apps, for the bar
         self.modules.changed.connect(self._pieces)
-        self.settings.changed.connect(lambda key: self._show_bar() if key == "bar" else None)
+        self.modules.changed.connect(self.updates.changed)
+        self.settings.changed.connect(self._setting)
         QTimer.singleShot(0, self._start)
 
     def neighbour(self, module_id: str) -> object | None:
         """For the modules Corium runs (iumkit 0.2.2): another of them by its id."""
         return self.modules.module(module_id)
+
+    def show_settings(self) -> None:
+        """For the modules: their settings lead here for the look, the updates and starting with Windows."""
+        super().handle("settings")
+
+    def _setting(self, key: str) -> None:
+        if key == "bar":
+            self._show_bar()
+        elif key == "strip":
+            self.bar.fill_gaps(self.settings.get("strip"))
+
+    # --- updates: Corium's own and those of the modules it runs ---
+    def update_subjects(self) -> list[Subject]:
+        return super().update_subjects() + (self.modules.subjects() if self.modules else [])
+
+    def renew(self, module_id: str, now: bool) -> bool:
+        if module_id == self.manifest.id:  # everything starts again: not while any window is in use
+            return False if not now and any(self.modules.is_open(g.id) for g in self.modules.hosted()) else super().renew(module_id, now)
+        if not now and self.modules.is_open(module_id):
+            return False
+        QTimer.singleShot(0, self.modules, lambda: self.modules.renew(module_id))  # not inside the click or the download that asked
+        return True
+
+    def _updates_found(self, names: list[str]) -> None:
+        cards = getattr(self.neighbour("nuntium"), "cards", None)
+        if cards is None:
+            super()._updates_found(names)
+            return
+        if cards is not self._cards:  # Nuntium may have been started again since
+            self._cards = cards
+            cards.acted.connect(self._acted)
+        cards.show(CARD, {"text": self.i18n.text("update_found", names=", ".join(names)), "glyph": "新", "actions": [
+            {"id": "later", "label": self.i18n.text("update_later")}, {"id": "look", "label": self.i18n.text("update_look"), "strong": True}]})
+
+    def _acted(self, key: str, action: str) -> None:
+        if key == CARD and action == "look":
+            QTimer.singleShot(0, self, self.show_settings)
 
     def _start(self) -> None:
         self.modules.start()

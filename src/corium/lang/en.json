@@ -10,9 +10,15 @@
   "state_broken": "Could not be started, see corium.log",
   "tray_bar": "Bar on or off",
   "bar": "Bar",
+  "bar_show": "Show the bar",
   "bar_hint": "Along the top of the screen. Like the taskbar, it keeps its space free from windows.",
   "task_close": "Close window",
   "task_pin": "Pin to the bar",
   "task_unpin": "Unpin from the bar",
-  "task_new": "New window"
+  "task_new": "New window",
+  "strip": "Fill the gaps",
+  "strip_hint": "While a window leans against the bar, the gaps between the capsules close.",
+  "update_later": "Later",
+  "update_look": "Have a look",
+  "updates_waiting": "Updates: {n}"
 }

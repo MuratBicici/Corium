@@ -5,7 +5,9 @@ so they start once, use one set of colours and live in one tray menu. Part of th
 
 - Finds the installed ium modules by itself and runs them inside Corium
 - A module that is already running on its own is left alone
-- Every module can be switched off in Corium's window
+- Every module can be switched off in Corium's window, and its settings opened from there
+- Keeps itself and the modules it runs up to date
+- One place for the look of the whole family: dark, light or like Windows, the wallpaper's colours or your own
 - The modules' tray menus move into Corium's tray menu
 - A bar along the top of the screen with three capsules; the modules bring their own pieces. Corium brings its button at the start
   (it opens Corium's window), a clock for the middle while no module fills it (Kalendium brings its own), and the open windows, as on the Windows taskbar: a click brings one to the front or puts the front one down.
@@ -25,6 +27,15 @@ window does. The shader comes from the author's earlier strip for YASB (`qml/str
 It can be switched off in the settings or from the tray menu (`corium --bar` switches it too).
 A capsule without pieces folds away. How a module adds a piece is in the iumkit README, under "Bar pieces and hosts".
 
+## Installed modules and updates
+
+A module that is installed with its own installer appears in Corium by itself, also while Corium is running. Corium runs the module's code
+from its pack, on its own engine; the module's program is not started.
+
+Once a day Corium looks on GitHub for new versions of itself and of its modules. It changes a module over while that module's window is closed,
+and starts itself again when no window is open. In the settings this can be turned into a question (a card from Nuntium, or a message from the tray icon) or
+switched off. When a new version does not start, the one before it runs again. A module that runs on its own looks after itself.
+
 ## Opening it
 
 Click the tray icon. Esc or a click outside closes the window.
@@ -35,12 +46,11 @@ The command lines of the modules keep working while Corium runs them: `tapetium 
 
 ## Privacy
 
-Corium does not use the internet. Its settings stay in `%LOCALAPPDATA%\ium`.
+Besides looking for updates, a plain download that sends nothing about you, Corium does not use the internet. Its settings stay in `%LOCALAPPDATA%\ium`.
 
 ## Known limits
 
-- For now Corium can only run modules that are installed in the same Python as Corium itself, as in development.
-  The installed versions of the modules keep running on their own
+- A module that needs a newer engine than Corium's runs in Corium only after Corium has been updated
 - The bar is on the main screen only
 - If Corium is stopped by force, Windows may keep the bar's strip empty until Corium starts again or Explorer restarts
 - The installer is not signed, so Windows may show a warning

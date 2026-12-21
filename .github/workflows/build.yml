@@ -9,10 +9,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        with: { repository: MuratBicici/iumkit, ref: v0.2.1, path: iumkit }
+        with: { repository: MuratBicici/iumkit, ref: v0.3.0, path: iumkit, token: "${{ secrets.IUMKIT_TOKEN || github.token }}" }  # the token: only while iumkit is private
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install ./iumkit -e .[dev]
+      - run: pip install ./iumkit -e ".[dev,modules]"
       - run: ruff check src tests
       - run: pytest -q
       - run: pyinstaller --noconfirm packaging/corium.spec
@@ -23,7 +23,24 @@ jobs:
           choco install innosetup --no-progress -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\corium.iss
           if ($LASTEXITCODE) { exit 1 }
+          python -m iumkit.release . --out dist --setup "dist\Corium-$version-setup.exe" --notes packaging\notes.json
+          if ($LASTEXITCODE) { exit 1 }
           New-Item dist\Corium\portable.txt | Out-Null
           Compress-Archive dist\Corium "dist\Corium-$version-portable.zip"
       - uses: actions/upload-artifact@v4
-        with: { name: Corium, path: "dist/Corium-*.*", if-no-files-found: error }
+        with: { name: Corium, path: "dist/*.*", if-no-files-found: error }
+
+  # A tag v<version> prepares a release as a draft. Publishing it is what offers the update to everybody (see iumkit.updates).
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Corium, path: dist }
+      - run: |
+          version=$(python3 -c "import json; print(json.load(open('dist/update.json'))['version'])")
+          test "v$version" = "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Corium $version" --repo "$GITHUB_REPOSITORY"
+        env: { GH_TOKEN: "${{ github.token }}" }

@@ -1,5 +1,3 @@
-import sys
+from iumkit.launch import main
 
-from corium.main import main
-
-sys.exit(main())
+main("corium")

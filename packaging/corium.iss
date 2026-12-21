@@ -1,6 +1,6 @@
-; iscc /DVersion=0.1.0 packaging\corium.iss   (after PyInstaller)
+; iscc /DVersion=0.2.0 packaging\corium.iss   (after PyInstaller)
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "0.2.0"
 #endif
 
 [Setup]
@@ -37,7 +37,11 @@ Source: "..\dist\Corium\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversio
 Name: "{autoprograms}\Corium"; Filename: "{app}\Corium.exe"
 
 [Run]
+; Known to the other ium programs from now on, also when it is never started on its own (Corium runs it inside itself)
+Filename: "{app}\Corium.exe"; Parameters: "--register"; Flags: runhidden waituntilterminated
 Filename: "{app}\Corium.exe"; Description: "{cm:LaunchProgram,Corium}"; Flags: nowait postinstall skipifsilent
+; A silent update: what was running runs again
+Filename: "{app}\Corium.exe"; Parameters: "--wait"; Flags: nowait; Check: WasRunning
 
 [UninstallRun]
 Filename: "{app}\Corium.exe"; Parameters: "--quit"; RunOnceId: "Quit"; Flags: skipifdoesntexist
@@ -45,8 +49,24 @@ Filename: "{app}\Corium.exe"; Parameters: "--quit"; RunOnceId: "Quit"; Flags: sk
 [UninstallDelete]
 ; The settings stay
 Type: files; Name: "{localappdata}\ium\modules\corium.json"
+Type: filesandordirs; Name: "{localappdata}\ium\packs\corium"
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Code]
+var
+  Running: Boolean;
+
+function WasRunning(): Boolean;
+begin
+  if Running then
+  begin
+    Sleep(2000);  // Corium, if it ran the module, takes it back when it is registered; then no copy of its own is started
+    if FileExists(ExpandConstant('{localappdata}\ium\corium\running.lock')) then
+      Running := False;
+  end;
+  Result := Running;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
   if Step = usPostUninstall then
@@ -59,6 +79,7 @@ var
 begin
   if FileExists(ExpandConstant('{app}\Corium.exe')) then
   begin
+    Running := WizardSilent and FileExists(ExpandConstant('{localappdata}\ium\corium\running.lock'));
     Exec(ExpandConstant('{app}\Corium.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(1500);
   end;

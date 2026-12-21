@@ -10,9 +10,15 @@
   "state_broken": "Başlatılamadı, corium.log dosyasına bak",
   "tray_bar": "Çubuğu aç ya da kapat",
   "bar": "Çubuk",
+  "bar_show": "Çubuğu göster",
   "bar_hint": "Ekranın üstünde. Görev çubuğu gibi kendi yerini pencerelere bırakmaz.",
   "task_close": "Pencereyi kapat",
   "task_pin": "Çubuğa sabitle",
   "task_unpin": "Çubuktan kaldır",
-  "task_new": "Yeni pencere"
+  "task_new": "Yeni pencere",
+  "strip": "Boşlukları doldur",
+  "strip_hint": "Bir pencere çubuğa yaslanınca kapsüllerin arası kapanır.",
+  "update_later": "Sonra",
+  "update_look": "Bak",
+  "updates_waiting": "Güncelleme: {n}"
 }
