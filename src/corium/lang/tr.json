@@ -1,0 +1,18 @@
+{
+  "_name": "Türkçe",
+  "tray_open": "Aç",
+  "modules": "Modüller",
+  "no_modules": "Henüz kurulu bir ium modülü yok. Kurdukların burada görünür ve Corium'un içinde çalışır.",
+  "state_hosted": "Corium'un içinde çalışıyor",
+  "state_alone": "Ayrı çalışıyor. Kapatıp burada yeniden aç",
+  "state_off": "Kapalı",
+  "state_stopped": "Durduruldu. Kapatıp açarak yeniden başlat",
+  "state_broken": "Başlatılamadı, corium.log dosyasına bak",
+  "tray_bar": "Çubuğu aç ya da kapat",
+  "bar": "Çubuk",
+  "bar_hint": "Ekranın üstünde. Görev çubuğu gibi kendi yerini pencerelere bırakmaz.",
+  "task_close": "Pencereyi kapat",
+  "task_pin": "Çubuğa sabitle",
+  "task_unpin": "Çubuktan kaldır",
+  "task_new": "Yeni pencere"
+}

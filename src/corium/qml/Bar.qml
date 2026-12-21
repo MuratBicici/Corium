@@ -1,0 +1,92 @@
+import QtQuick
+import Ium
+
+// The bar window: see-through, with three capsules. Corium puts the modules' pieces into the rows;
+// a capsule without pieces folds away. When a window leans against the bar (strip.py), the gaps between the
+// capsules fill with the theme's colour, growing out of the capsules, and a light runs along the bottom.
+Window {
+    id: bar
+    readonly property Item left: leftCapsule.row
+    readonly property Item center: centerCapsule.row
+    readonly property Item right: rightCapsule.row
+    readonly property var c: theme.colors
+
+    function faded(hex, a) { const q = Qt.color(hex); return Qt.rgba(q.r, q.g, q.b, a) }
+
+    // ----- the strip -----
+    property bool filled: false     // set by Corium
+    property bool instant: false    // the first look: no animation
+    property real fill: 0           // 0 empty, 1 full
+    property real light: 0          // the light along the bottom, left to right, while it fills
+    onFilledChanged: {
+        lightRun.stop(); lightSoon.stop(); light = 0
+        fillRun.stop()
+        if (instant) { fill = filled ? 1 : 0; return }
+        strip.tohum = Math.random() * 50
+        fillRun.to = filled ? 1 : 0
+        fillRun.duration = Math.max(80, 520 * Math.abs(fillRun.to - fill))
+        fillRun.start()
+        if (filled) { lightSoon.interval = fillRun.duration * 0.55; lightSoon.start() }
+    }
+    NumberAnimation { id: fillRun; target: bar; property: "fill"; easing.type: Easing.InOutCubic }
+    Timer { id: lightSoon; onTriggered: lightRun.restart() }   // the light sets off while the gaps are still filling
+    NumberAnimation { id: lightRun; target: bar; property: "light"; from: 0; to: 1; duration: 620; easing.type: Easing.InOutSine; onFinished: bar.light = 0 }
+    readonly property bool moving: fillRun.running || lightSoon.running || lightRun.running
+
+    // Not focusable: a click on the bar leaves the focus where it was
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    color: "transparent"
+    visible: false
+    title: "Corium"
+
+    component Capsule: Rectangle {
+        readonly property alias row: row
+        readonly property bool used: row.implicitWidth > 0
+        objectName: "capsule"
+        height: 28; radius: 14
+        width: used ? row.implicitWidth + 12 : 0
+        visible: width > 0.5
+        clip: true
+        color: bar.faded(hover.hovered ? bar.c.hover : bar.c.surface, 0.92)
+        border { width: 1; color: bar.faded(bar.c.border, 0.7) }
+        // No animation of its own: a piece that grows animates itself, and the capsule follows it frame by frame.
+        // Two animations on the same width made the capsule lag behind its content.
+        Behavior on color { ColorAnimation { duration: 160 } }
+        HoverHandler { id: hover }
+        Row { id: row; x: 6; height: parent.height; spacing: 4 }
+    }
+
+    Rectangle {   // the strip at rest: plain, so nothing is drawn again and again
+        objectName: "strip"
+        anchors.fill: parent
+        color: bar.c.base
+        visible: strip.broken ? bar.fill > 0 : bar.fill >= 1 && !bar.moving   // without the shader it simply fades
+        opacity: strip.broken ? bar.fill : 1
+    }
+    ShaderEffect {   // filling and emptying: the gallery's strip shader (strip/strip.frag); only while it moves
+        id: strip
+        readonly property bool broken: status === ShaderEffect.Error
+        anchors.fill: parent
+        visible: bar.moving && !broken && (bar.fill > 0 || bar.light > 0)
+        property real t: bar.fill
+        property real isik: bar.light
+        property real tohum: 3
+        property color zemin: bar.c.base
+        property color vurgu: bar.c.accent
+        property color vurgu2: bar.c.accent2
+        property size boyut: Qt.size(width, height)
+        property vector2d dikey: Qt.vector2d(capsules.y + leftCapsule.y, capsules.y + leftCapsule.y + leftCapsule.height)
+        property vector4d k1: Qt.vector4d(capsules.x + leftCapsule.x, capsules.x + leftCapsule.x + leftCapsule.width,
+                                          capsules.x + centerCapsule.x, capsules.x + centerCapsule.x + centerCapsule.width)
+        property vector4d k2: Qt.vector4d(capsules.x + rightCapsule.x, capsules.x + rightCapsule.x + rightCapsule.width, 0, 0)
+        fragmentShader: Qt.resolvedUrl("strip/strip.qsb")
+    }
+
+    Item {
+        id: capsules
+        anchors { fill: parent; topMargin: 4; bottomMargin: 4; leftMargin: 10; rightMargin: 10 }
+        Capsule { id: leftCapsule; anchors { left: parent.left; verticalCenter: parent.verticalCenter } }
+        Capsule { id: centerCapsule; anchors.centerIn: parent }
+        Capsule { id: rightCapsule; anchors { right: parent.right; verticalCenter: parent.verticalCenter } }
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "_name": "English",
+  "tray_open": "Open",
+  "modules": "Modules",
+  "no_modules": "No ium module is installed yet. The ones you install appear here and run inside Corium.",
+  "state_hosted": "Runs inside Corium",
+  "state_alone": "Runs on its own. Close it, then switch it on here",
+  "state_off": "Off",
+  "state_stopped": "Stopped. Switch it off and on to start it again",
+  "state_broken": "Could not be started, see corium.log",
+  "tray_bar": "Bar on or off",
+  "bar": "Bar",
+  "bar_hint": "Along the top of the screen. Like the taskbar, it keeps its space free from windows.",
+  "task_close": "Close window",
+  "task_pin": "Pin to the bar",
+  "task_unpin": "Unpin from the bar",
+  "task_new": "New window"
+}

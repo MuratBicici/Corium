@@ -1,0 +1,14 @@
+{
+  "id": "corium",
+  "name": "Corium",
+  "version": "0.1.0",
+  "engine": "0.2.1",
+  "icon": "icon.png",
+  "summary": { "en": "Runs the ium modules together and gives them a bar", "tr": "ium modüllerini birlikte çalıştırır ve onlara bir çubuk verir" },
+  "commands": ["show", "settings", "bar"],
+  "bar": [
+    { "id": "button", "qml": "qml/BarButton.qml", "capsule": "left", "order": 10 },
+    { "id": "clock", "qml": "qml/BarClock.qml", "capsule": "center", "order": 50 },
+    { "id": "tasks", "qml": "qml/BarTasks.qml", "capsule": "left", "order": 60 }
+  ]
+}

@@ -1,0 +1,134 @@
+"""Puts the engine, the hosted modules, the bar and the tray together."""
+
+from pathlib import Path
+from typing import ClassVar
+
+from iumkit.manifest import Manifest
+from iumkit.module import Module, run
+from PySide6.QtCore import QRect, QTimer
+from PySide6.QtGui import QAction, QCursor, QGuiApplication
+from PySide6.QtWidgets import QMenu
+
+from .bar import Bar, Piece
+from .hosting import Modules
+from .tasks import Tasks
+
+HERE = Path(__file__).resolve().parent
+WIDTH = 420
+
+
+def place(anchor: QRect, free: QRect) -> tuple[QRect, dict]:
+    """Where the window goes: next to the anchor, on the side of the screen that is closer. Both in the same coordinates."""
+    height = min(free.height(), 720)
+    below = anchor.center().y() > free.center().y()
+    left = max(free.left(), min(anchor.center().x() - WIDTH // 2, free.right() + 1 - WIDTH))
+    top = free.bottom() + 1 - height if below else free.top()
+    return QRect(left, top, WIDTH, height), {"fromBottom": below}
+
+
+def pieces_of(module) -> list[Piece]:
+    """The bar pieces a module lists in its module.json, with what they may talk to."""
+    context = module.piece_context()
+    return [Piece(f"{module.manifest.id}/{p.id}", module.folder / p.qml, p.capsule, p.order, context) for p in module.manifest.bar]
+
+
+def own_pieces(own: list[Piece], guests: list[Piece]) -> list[Piece]:
+    """Corium's clock stays until a module brings a clock of its own (Kalendium does); other pieces in the middle sit beside it."""
+    clocks = {p.key.rpartition("/")[2] for p in guests if p.capsule == "center"} & {"clock"}
+    return [p for p in own if not (p.capsule == "center" and p.key.rpartition("/")[2] in clocks)]
+
+
+class Corium(Module):
+    """The host: the other modules get Corium's colours, their tray menus live in Corium's and their pieces on its bar."""
+
+    defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "pinned": [], "order": [], "pins_taken": False}
+    trims = False  # the modules and the bar live in this process too: trimming it after every window would slow them all
+    menu = (("tray_open", "show"), ("tray_bar", "bar"), ("settings", "settings"))
+
+    def __init__(self, qt, manifest=None, folder=HERE, find=None) -> None:
+        super().__init__(qt, manifest or Manifest.load(HERE / "module.json"), folder)
+        self.modules = Modules(self, qt, self.settings, **({"find": find} if find else {}))
+        self._guest_actions: list[QAction] = []
+        self._guest_menus: list[QMenu] = []
+        self.tray.contextMenu().aboutToShow.connect(self._menus)
+        self.bar = Bar(self.theme, self.i18n)
+        # The genie (genie.py) is not used for now: Windows' own animation stays
+        self.tasks = Tasks(self.i18n, self.settings)  # the open windows and the pinned apps, for the bar
+        self.modules.changed.connect(self._pieces)
+        self.settings.changed.connect(lambda key: self._show_bar() if key == "bar" else None)
+        QTimer.singleShot(0, self._start)
+
+    def neighbour(self, module_id: str) -> object | None:
+        """For the modules Corium runs (iumkit 0.2.2): another of them by its id."""
+        return self.modules.module(module_id)
+
+    def _start(self) -> None:
+        self.modules.start()
+        self._pieces()
+        self._show_bar()
+
+    def _pieces(self) -> None:
+        guests = [piece for guest in self.modules.hosted() for piece in pieces_of(guest.module)]
+        self.bar.set_pieces(own_pieces(pieces_of(self), guests) + guests)
+
+    def _show_bar(self) -> None:
+        if self.settings.get("bar"):
+            self.theme.follow_wallpaper()
+            self.tasks.start()
+            self.bar.show()
+        else:
+            self.bar.hide()
+            self.tasks.stop()  # nothing shows them
+
+    def handle(self, command: str) -> None:
+        if command == "bar":
+            self.settings.set("bar", not self.settings.get("bar"))
+        else:
+            super().handle(command)
+
+    def context(self):
+        return {"modules": self.modules, "corium": self, "tasks": self.tasks}
+
+    def area(self, command: str):
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        free = screen.availableGeometry()
+        icon = self.tray.geometry() if self.tray else QRect()
+        if self.anchor is not None:
+            return place(self.anchor, free)
+        if icon.isValid() and screen.geometry().contains(icon.center()):
+            return place(icon, free)
+        corner = free.bottomRight()
+        return place(QRect(corner, corner), free)
+
+    def opened(self) -> None:
+        self.theme.follow_wallpaper()
+        self.modules.scan()
+
+    def _menus(self) -> None:
+        """Every hosted module gets its own tray menu inside Corium's, made fresh each time the menu opens."""
+        menu = self.tray.contextMenu()
+        for action in self._guest_actions:
+            menu.removeAction(action)
+        for sub in self._guest_menus:
+            sub.deleteLater()
+        self._guest_actions, self._guest_menus = [], []
+        first = menu.actions()[0]
+        for guest in self.modules.hosted():
+            sub = QMenu(guest.name, menu)
+            for key, command in guest.module.menu:
+                action = sub.addAction(guest.module.i18n.text(key))
+                action.triggered.connect(lambda _checked=False, module_id=guest.id, command=command: self.modules.open(module_id, command))
+            self._guest_menus.append(sub)
+            self._guest_actions.append(menu.insertMenu(first, sub))
+        if self._guest_actions:
+            self._guest_actions.append(menu.insertSeparator(first))
+
+    def stop(self) -> None:
+        self.bar.stop()  # first: the pieces show objects of the modules
+        self.tasks.stop()
+        self.modules.stop_all()
+        super().stop()
+
+
+def main() -> int:
+    return run(Corium, HERE)

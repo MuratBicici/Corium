@@ -1,0 +1,29 @@
+name: Build
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: MuratBicici/iumkit, ref: v0.2.1, path: iumkit }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ./iumkit -e .[dev]
+      - run: ruff check src tests
+      - run: pytest -q
+      - run: pyinstaller --noconfirm packaging/corium.spec
+      - name: Installer and portable zip
+        shell: pwsh
+        run: |
+          $version = (Get-Content src/corium/module.json | ConvertFrom-Json).version
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" packaging\corium.iss
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item dist\Corium\portable.txt | Out-Null
+          Compress-Archive dist\Corium "dist\Corium-$version-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: Corium, path: "dist/Corium-*.*", if-no-files-found: error }
