@@ -8,11 +8,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: MuratBicici/iumkit, ref: v0.3.0, path: iumkit, token: "${{ secrets.IUMKIT_TOKEN || github.token }}" }  # the token: only while iumkit is private
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install ./iumkit -e ".[dev,modules]"
+      - uses: MuratBicici/iumkit@v0.3.0
+      - run: pip install -e ".[dev,modules]"
       - run: ruff check src tests
       - run: pytest -q
       - run: pyinstaller --noconfirm packaging/corium.spec
