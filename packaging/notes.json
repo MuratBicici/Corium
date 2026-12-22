@@ -1,4 +1,4 @@
 {
-  "en": "Corium can be quit from its own window.",
-  "tr": "Corium'dan kendi penceresinden çıkılabiliyor."
+  "en": "Corium no longer ends by itself after several modules were added one after the other.",
+  "tr": "Corium, peş peşe birkaç modül eklendikten sonra kendiliğinden kapanmıyor."
 }

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "corium"
-version = "0.3.1"
+version = "0.3.2"
 description = "Runs the ium modules together and gives them a bar"
 readme = "README.md"
 license = "MIT"

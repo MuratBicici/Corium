@@ -1,5 +1,6 @@
 """Puts the engine, the hosted modules, the bar and the tray together."""
 
+import os
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -18,6 +19,11 @@ from .bar import Bar, Piece
 from .catalog import Catalog
 from .hosting import ALONE, Modules
 from .tasks import Tasks
+
+# QML's garbage collection in one go, not in steps: when the bar was made again (a module was added) between two steps, the
+# collection reached for a piece that was already gone and Qt ended the process (0xc0000005 in Qt6Qml, Qt 6.12). Read by Qt
+# when an engine is made, so it has to be set before the first one.
+os.environ["QV4_GC_TIMELIMIT"] = "0"
 
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
