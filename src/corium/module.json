@@ -1,7 +1,7 @@
 {
   "id": "corium",
   "name": "Corium",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "engine": "0.3.3",
   "update": "MuratBicici/Corium",
   "icon": "icon.png",

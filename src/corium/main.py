@@ -139,6 +139,11 @@ class Corium(Module):
     came = Property("QStringList", lambda self: self._came, notify=greeting)
 
     @Slot()
+    def leave(self) -> None:
+        """Quit, from Corium's own window. Not inside the click: Qt ends the program when a button goes away during its click."""
+        QTimer.singleShot(0, self.qt, self.qt.quit)
+
+    @Slot()
     def greeted(self) -> None:
         self._came = []
         self.greeting.emit()

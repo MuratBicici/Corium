@@ -183,7 +183,11 @@ Item {
                     gradient: Gradient { GradientStop { position: 0; color: root.faded(root.c.base, 0) } GradientStop { position: 1; color: root.c.base } }
                 }
             }
-            Pill { id: addButton; objectName: "addButton"; icon: "plus"; text: root.t.add; implicitHeight: 38; anchors.horizontalCenter: parent.horizontalCenter; onClicked: root.panel = "add" }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                Pill { id: addButton; objectName: "addButton"; icon: "plus"; text: root.t.add; implicitHeight: 38; onClicked: root.panel = "add" }
+                Pill { objectName: "quitButton"; text: root.t.tray_quit; implicitHeight: 38; onClicked: corium.leave() }
+            }
         }
 
         // --- ADDING AND REMOVING MODULES ---

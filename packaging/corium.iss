@@ -1,6 +1,6 @@
-; iscc /DVersion=0.3.0 packaging\corium.iss   (after PyInstaller)
+; iscc /DVersion=0.3.1 packaging\corium.iss   (after PyInstaller)
 #ifndef Version
-  #define Version "0.3.0"
+  #define Version "0.3.1"
 #endif
 
 [Setup]

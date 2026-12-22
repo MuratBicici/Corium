@@ -54,7 +54,8 @@ A module that belongs to Corium goes with Corium when Corium is uninstalled. Its
 
 ## Opening it
 
-Click the tray icon. Esc or a click outside closes the window.
+Click the tray icon, or Corium's button at the start of the bar. Esc or a click outside closes the window; Corium goes on.
+Quit, in the window or in the tray menu, ends Corium with its bar and the modules it runs.
 
 `corium --show`, `--settings`, `--bar` (bar on or off), `--wait` (start in the background), `--quit`
 
