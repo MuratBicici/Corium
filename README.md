@@ -19,6 +19,13 @@ so they start once, use one set of colours and live in one tray menu. Part of th
 
 Corium is optional: every ium module also runs on its own.
 
+## Installing it
+
+Windows 10 (1809) or later, 64-bit. Download `Corium-<version>-setup.exe` from the latest release and open it; no administrator rights are needed.
+The files are not signed, so Windows may say that it does not know the publisher. The portable zip runs from any folder and keeps its data there.
+
+The modules are published one after another. Corium's list shows them all and says which ones are not published yet.
+
 ## The bar
 
 The bar keeps its strip free from other windows, as the taskbar does. When a program goes full screen, the bar steps behind it.
