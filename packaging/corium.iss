@@ -1,6 +1,6 @@
-; iscc /DVersion=0.3.3 packaging\corium.iss   (after PyInstaller)
+; iscc /DVersion=0.3.4 packaging\corium.iss   (after PyInstaller)
 #ifndef Version
-  #define Version "0.3.3"
+  #define Version "0.3.4"
 #endif
 
 [Setup]
@@ -43,9 +43,6 @@ Filename: "{app}\Corium.exe"; Description: "{cm:LaunchProgram,Corium}"; Flags: n
 ; A silent update: what was running runs again
 Filename: "{app}\Corium.exe"; Parameters: "--wait"; Flags: nowait; Check: WasRunning
 
-[UninstallRun]
-Filename: "{app}\Corium.exe"; Parameters: "--quit"; RunOnceId: "Quit"; Flags: skipifdoesntexist
-
 [UninstallDelete]
 ; The settings stay
 Type: files; Name: "{localappdata}\ium\modules\corium.json"
@@ -55,6 +52,26 @@ Type: filesandordirs; Name: "{app}\_internal"
 [Code]
 var
   Running: Boolean;
+
+procedure Quit();  // and wait until Windows lets the program's file go: what still runs cannot be replaced or deleted
+var
+  Code, Tries: Integer;
+  Taken: TFileStream;
+begin
+  if not FileExists(ExpandConstant('{app}\Corium.exe')) then
+    Exit;
+  Exec(ExpandConstant('{app}\Corium.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for Tries := 1 to 80 do
+  begin
+    Sleep(250);
+    try
+      Taken := TFileStream.Create(ExpandConstant('{app}\Corium.exe'), fmOpenReadWrite);
+      Taken.Free;
+      Exit;
+    except
+    end;
+  end;
+end;
 
 function WasRunning(): Boolean;
 begin
@@ -90,6 +107,8 @@ end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
+  if Step = usUninstall then
+    Quit();
   if Step = usPostUninstall then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Corium');
@@ -98,14 +117,8 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\Corium.exe')) then
-  begin
-    Running := WizardSilent and FileExists(ExpandConstant('{localappdata}\ium\corium\running.lock'));
-    Exec(ExpandConstant('{app}\Corium.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(1500);
-  end;
+  Running := WizardSilent and FileExists(ExpandConstant('{app}\Corium.exe')) and FileExists(ExpandConstant('{localappdata}\ium\corium\running.lock'));
+  Quit();
   Result := '';
 end;

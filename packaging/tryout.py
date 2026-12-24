@@ -61,6 +61,14 @@ def install(file: Path, *options: str) -> int:
     return subprocess.run([str(file), *(options or SILENT)], timeout=180, check=False).returncode
 
 
+def remove(name: str) -> None:
+    folder = PROGRAMS / name
+    log_file = OUT / f"remove-{name}.log"
+    subprocess.run([str(folder / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log_file}"], timeout=120, check=False)
+    gone = wait(lambda: not folder.exists() and not (MENU / f"{name}.lnk").exists(), 40)
+    check(f"{name} is removed", gone, "" if gone else ([str(p) for p in folder.rglob("*")][:20], log_file.read_text(encoding="utf-8-sig", errors="replace")[-1500:]))
+
+
 def corium(*command: str) -> None:
     subprocess.Popen([str(PROGRAMS / "Corium/Corium.exe"), *command])
 
@@ -74,12 +82,6 @@ def main() -> int:
     new = next(SETUPS.glob("Corium-*-setup.exe"))
     version = new.name.split("-")[1]
     picture("before")
-
-    wizard = subprocess.Popen([str(OLD)])  # with its pages, as somebody sees it who opens it
-    time.sleep(4)
-    picture("wizard")
-    subprocess.run(["taskkill", "/IM", "Corium-*", "/F", "/T"], check=False, capture_output=True)
-    wizard.wait(20)
 
     check("the older Corium installs", install(OLD) == 0)
     check("it is in the start menu", (MENU / "Corium.lnk").exists())
@@ -125,14 +127,36 @@ def main() -> int:
     check("nothing crashed", not crashes, crashes)
 
     for name in (*MODULES, "Corium"):
-        subprocess.run([str(PROGRAMS / name / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=120, check=False)
-        check(f"{name} is removed", wait(lambda n=name: not (PROGRAMS / n / f"{n}.exe").exists() and not (MENU / f"{n}.lnk").exists(), 40))
+        remove(name)
     time.sleep(3)
     picture("removed")
+    for name in MODULES:  # without Corium, and removed while it runs
+        code = install(next(SETUPS.glob(f"{name}-*-setup.exe")))
+        before = len(log(name.lower()))
+        subprocess.Popen([str(PROGRAMS / name / f"{name}.exe")])
+        check(f"{name} runs on its own", code == 0 and wait(lambda n=name, b=before: "is ready" in log(n.lower())[b:], 40))
+        time.sleep(2)
+        picture(f"alone-{name.lower()}")
+        remove(name)
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         left = [winreg.EnumValue(key, i)[0] for i in range(winreg.QueryInfoKey(key)[1])]
     check("nothing of it starts with Windows", not {"Corium", *MODULES} & set(left), left)
-    print("left behind:", *sorted(str(p.relative_to(DATA)) for p in DATA.rglob("*") if p.is_file()), sep="\n  ")
+    print("left behind:", *sorted(str(p.relative_to(DATA)) for p in DATA.rglob("*") if p.is_file() and p.suffix != ".png"), sep="\n  ")
+
+    before = len(log())
+    wizard = subprocess.Popen([str(new), "/LANG=tr"])  # now with its pages, as somebody sees it who opens it
+    for page, keys in (("licence", (0x12, 0x4B)), ("folder", ()), ("tasks", ()), ("ready", ())):  # Alt+K: "Anlaşmayı kabul ediyorum"
+        time.sleep(3)
+        picture(f"wizard-{page}")
+        if keys:
+            press(*keys)
+            time.sleep(0.5)
+            picture(f"wizard-{page}-accepted")
+        press(0x0D)
+    check("the wizard installs and starts it", wait(lambda: "is ready" in log()[before:], 60) and wizard.wait(20) == 0)
+    time.sleep(6)
+    picture("after-the-wizard")
+    remove("Corium")
     print("\n--- Corium's log\n" + log())
     print("FAILED:" if bad else "Everything went well.", *bad)
     return 1 if bad else 0

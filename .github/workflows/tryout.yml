@@ -1,11 +1,12 @@
 # The published installers on an empty computer, with pictures of what was on its screen. Started by hand:
-#     gh workflow run tryout.yml -f older=0.3.2
+#     gh workflow run tryout.yml -f older=0.3.2 -f build=<run id>
 name: Try the installers
 on:
   workflow_dispatch:
     inputs:
       older: { description: "The Corium to update from", required: true }
-permissions: { contents: read }
+      build: { description: "A build of Corium to try before it is published (run id); empty: the published one", required: false }
+permissions: { contents: read, actions: read }
 jobs:
   tryout:
     runs-on: windows-latest
@@ -20,6 +21,11 @@ jobs:
         run: |
           foreach ($name in "Corium", "Tapetium", "Vitalium", "Trayium", "Kalendium", "Nuntium", "Questium", "Domium", "Melodium", "Sonium", "Gubernium") {
             gh release download -R "$env:GITHUB_REPOSITORY_OWNER/$name" -p "*-setup.exe" -D setups
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          if ("${{ inputs.build }}") {
+            Remove-Item setups/Corium-*
+            gh run download "${{ inputs.build }}" -R $env:GITHUB_REPOSITORY -n Corium -D setups
             if ($LASTEXITCODE) { exit 1 }
           }
           gh release download "v${{ inputs.older }}" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -D older
