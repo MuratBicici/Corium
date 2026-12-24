@@ -1,0 +1,32 @@
+# The published installers on an empty computer, with pictures of what was on its screen. Started by hand:
+#     gh workflow run tryout.yml -f older=0.3.2
+name: Try the installers
+on:
+  workflow_dispatch:
+    inputs:
+      older: { description: "The Corium to update from", required: true }
+permissions: { contents: read }
+jobs:
+  tryout:
+    runs-on: windows-latest
+    env: { GH_TOKEN: "${{ github.token }}", PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pillow
+      - name: The installers
+        shell: pwsh
+        run: |
+          foreach ($name in "Corium", "Tapetium", "Vitalium", "Trayium", "Kalendium", "Nuntium", "Questium", "Domium", "Melodium", "Sonium", "Gubernium") {
+            gh release download -R "$env:GITHUB_REPOSITORY_OWNER/$name" -p "*-setup.exe" -D setups
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          gh release download "v${{ inputs.older }}" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -D older
+          if ($LASTEXITCODE) { exit 1 }
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size" }
+      - run: python packaging/tryout.py setups (Get-Item older/*.exe).FullName pictures
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: pictures }
