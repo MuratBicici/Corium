@@ -213,6 +213,8 @@ def main() -> int:
         press(TAB)
         time.sleep(1.2)
         picture(f"questium-{tab}")
+    press(ESC)  # back to the first tab
+    time.sleep(0.5)
     press(ESC)
     time.sleep(1)
     press(*keys_of("alt+space"))
