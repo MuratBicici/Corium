@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import ImageGrab
 
-SETUPS, OLD, OUT = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+SETUPS, OLD, OUT = (Path(text).resolve() for text in sys.argv[1:4])
 LOCAL, MENU = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
 DATA, PROGRAMS = LOCAL / "ium", LOCAL / "Programs"
 MODULES = ("Tapetium", "Vitalium", "Trayium", "Kalendium", "Nuntium", "Questium", "Domium", "Melodium", "Sonium", "Gubernium")
@@ -66,7 +66,7 @@ def remove(name: str) -> None:
     log_file = OUT / f"remove-{name}.log"
     subprocess.run([str(folder / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log_file}"], timeout=120, check=False)
     gone = wait(lambda: not folder.exists() and not (MENU / f"{name}.lnk").exists(), 40)
-    check(f"{name} is removed", gone, "" if gone else ([str(p) for p in folder.rglob("*")][:20], log_file.read_text(encoding="utf-8-sig", errors="replace")[-1500:]))
+    check(f"{name} is removed", gone, "" if gone else ([str(p) for p in folder.rglob("*")][:20], log_file.exists() and log_file.read_bytes().decode("utf-8", "replace")[-1500:]))
 
 
 def corium(*command: str) -> None:
