@@ -417,8 +417,8 @@ def test_corium_updates_its_guests_and_itself_when_nothing_is_open():
 def test_an_update_to_decide_about_is_told_on_nuntiums_card():
     shown, asked = [], []
     cards = SimpleNamespace(acted=SimpleNamespace(connect=lambda _slot: None), show=lambda key, card: shown.append((key, card)))
-    corium = SimpleNamespace(neighbour=lambda _id: SimpleNamespace(cards=cards), _cards=None, _acted=None, show_settings=lambda: asked.append(1),
-                             i18n=SimpleNamespace(text=lambda key, **values: values.get("names", key)))
+    corium = SimpleNamespace(neighbour=lambda _id: SimpleNamespace(cards=cards), _cards=None, _acted=None, show_settings=lambda: asked.append(1), update_words=", ".join,
+                             i18n=SimpleNamespace(text=lambda key, **_values: key))
     Corium._updates_found(corium, ["Sonium", "Trayium"])
     ((key, card),) = shown
     assert key == CARD and card["text"] == "Sonium, Trayium" and [a["id"] for a in card["actions"]] == ["later", "look"]

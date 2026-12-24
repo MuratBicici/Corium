@@ -9,12 +9,23 @@ Row {
     objectName: "tasks"
     height: bar.height
     readonly property var c: theme.colors
-    readonly property int slot: 30
+    // An icon's place: 30 wide, less when there are so many that they would run into the middle of the bar
+    readonly property real room: {
+        const left = Window.window && Window.window.leftRoom
+        if (left === undefined || left <= 0 || !parent) return Infinity  // the bar is not laid out yet
+        let others = 0
+        for (const piece of parent.children) if (piece !== tasksPiece && piece.visible) others += piece.width + 4
+        return left - others
+    }
+    readonly property int slot: Math.max(19, Math.min(30, Math.floor(room / Math.max(1, icons.count))))
+    width: Math.min(implicitWidth, Math.max(slot, room))
+    clip: implicitWidth > width + 0.5
     // While icons are being rearranged, one that changes place slides there from where it was
     readonly property bool arranging: tasks.dragging || settle.running
     Timer { id: settle; interval: 400 }  // the last moves after letting go
 
     Repeater {
+        id: icons
         model: tasks
         delegate: Item {
             id: task
@@ -55,23 +66,22 @@ Row {
                 }
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 26; height: 24; radius: 8
+                    width: Math.min(26, tasksPiece.slot - 2); height: 24; radius: 8
                     color: tasksPiece.c.accent
                     opacity: mouse.dragging ? 0.16 : task.active ? 0.22 : hover.hovered && !tasksPiece.arranging ? 0.12 : 0
                     Behavior on opacity { NumberAnimation { duration: 140 } }
                 }
-                Image {
+                Crisp {
                     anchors.centerIn: parent
-                    width: 16; height: 16
+                    size: 16
                     source: task.icon
-                    smooth: true
                     opacity: task.leaving ? 0 : 1
                     scale: mouse.dragging ? 1.12 : mouse.pressed ? 0.85 : 1
                     Behavior on opacity { NumberAnimation { duration: 160 } }
                     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 }
                 Rectangle {  // a running window; wider for the front one, none for a pinned app that is closed
-                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 1 }
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 2 }
                     height: 2; radius: 1
                     width: !task.running || mouse.dragging ? 0 : task.active ? 10 : 4
                     color: task.active ? tasksPiece.c.accent : tasksPiece.c.muted

@@ -55,12 +55,13 @@ Item {
         id: card
         objectName: "card"
         readonly property real wanted: (root.panel === "add" ? adding.wanted : root.panel ? options.wanted : body.height) + 32
-        width: root.width - 24; height: Math.min(root.height - 24, wanted)
-        x: 12; y: root.fromBottom ? root.height - height - 12 + (1 - root.shown) * 30 : 12 - (1 - root.shown) * 30
+        width: root.width - 24; height: Math.min(root.height - 20, wanted)
+        x: 12; y: root.fromBottom ? root.height - height - 8 + (1 - root.shown) * 30 : 8 - (1 - root.shown) * 30
+        Behavior on height { enabled: root.shown === 1; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         opacity: Math.min(1, root.shown * 1.4); scale: 0.93 + 0.07 * root.shown; transformOrigin: root.fromBottom ? Item.Bottom : Item.Top
         radius: 26; border { width: 1; color: root.c.border }
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.tint(root.c.base, root.faded(root.c.accent, 0.12)) }
+            GradientStop { position: 0; color: Qt.tint(root.c.base, root.faded(root.c.accent, theme.light ? 0.035 : 0.12)) }
             GradientStop { position: 0.5; color: root.c.base }
         }
         MouseArea { anchors.fill: parent; onClicked: root.forceActiveFocus() }
@@ -120,7 +121,7 @@ Item {
             Flickable {  // the modules; scrolls once there are more than the screen holds
                 id: list
                 objectName: "moduleList"
-                readonly property real room: root.height - 24 - 32 - head.height - modulesLabel.height - addButton.height - 3 * body.spacing
+                readonly property real room: root.height - 20 - 32 - head.height - modulesLabel.height - addButton.height - 3 * body.spacing
                                              - (words.visible ? words.height + body.spacing : 0)
                                              - (noModules.visible ? noModules.height + body.spacing : 0)
                 width: parent.width; height: Math.min(rows.height, Math.max(120, room))
@@ -175,13 +176,7 @@ Item {
                         }
                     }
                 }
-                Rectangle {  // more below
-                    parent: list; anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                    height: 48; radius: 18
-                    opacity: list.interactive && !list.atYEnd ? 1 : 0; visible: opacity > 0
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
-                    gradient: Gradient { GradientStop { position: 0; color: root.faded(root.c.base, 0) } GradientStop { position: 1; color: root.c.base } }
-                }
+                Edges { parent: list; x: 0; y: 0; flick: list; depth: 48 }  // inside: the column would give it a place of its own
             }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter; spacing: 8

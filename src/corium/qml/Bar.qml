@@ -10,6 +10,8 @@ Window {
     readonly property Item center: centerCapsule.row
     readonly property Item right: rightCapsule.row
     readonly property var c: theme.colors
+    // How wide the left capsule's pieces may be together before they run into the middle one (BarTasks gets narrower)
+    readonly property real leftRoom: (centerCapsule.used ? centerCapsule.x : rightCapsule.used ? rightCapsule.x : capsules.width) - 12 - 12
 
     function faded(hex, a) { const q = Qt.color(hex); return Qt.rgba(q.r, q.g, q.b, a) }
 

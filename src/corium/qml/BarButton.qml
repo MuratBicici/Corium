@@ -10,11 +10,9 @@ Item {
     implicitWidth: 30
     height: bar.height
     HoverHandler { id: hover }
-    Image {
+    Crisp {
         anchors.centerIn: parent
-        width: 18; height: 18
-        sourceSize: Qt.size(Math.ceil(18 * Screen.devicePixelRatio), Math.ceil(18 * Screen.devicePixelRatio))
-        smooth: true
+        size: 18
         // Corium's mark as SVG: a centre and three modules on a ring
         source: "data:image/svg+xml;utf8," + encodeURIComponent(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'

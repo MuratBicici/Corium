@@ -113,7 +113,7 @@ class Corium(Module):
         if cards is not self._cards:  # Nuntium may have been started again since
             self._cards = cards
             cards.acted.connect(self._acted)
-        cards.show(CARD, {"text": self.i18n.text("update_found", names=", ".join(names)), "glyph": "新", "actions": [
+        cards.show(CARD, {"text": self.update_words(names), "glyph": "新", "actions": [
             {"id": "later", "label": self.i18n.text("update_later")}, {"id": "look", "label": self.i18n.text("update_look"), "strong": True}]})
 
     def _acted(self, key: str, action: str) -> None:
