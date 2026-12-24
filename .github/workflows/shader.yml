@@ -1,0 +1,16 @@
+# Compiles the strip's shader after a change of strip.frag. The result is an artifact: put it into src/corium/qml/strip/ and commit it.
+name: Shader
+on:
+  push: { paths: ["src/corium/qml/strip/strip.frag", ".github/workflows/shader.yml"] }
+permissions: { contents: read }
+jobs:
+  compile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install PySide6==6.12.1
+      - run: pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o strip.qsb src/corium/qml/strip/strip.frag
+      - uses: actions/upload-artifact@v4
+        with: { name: strip, path: strip.qsb, if-no-files-found: error }

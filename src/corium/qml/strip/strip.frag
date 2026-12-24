@@ -1,12 +1,13 @@
-// The bar's strip filling and emptying, as GLSL 1.20 taken out of strip.qsb (the gallery's compiled serit.qsb; its
-// uniforms keep their first names: t, isik (the light running along the bottom), tohum, zemin, vurgu, vurgu2, boyut,
-// dikey (the capsules' top and bottom), k1, k2 (the capsules' left and right edges)). To change it, edit this and compile
-// it again with Qt's qsb tool:
-//   qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o strip.qsb strip.frag   (after turning it back into Vulkan-style GLSL 440)
-#version 120
+#version 440
+// The bar's strip filling and emptying: from every capsule outwards, with a restless edge that glows, until the gaps are closed.
+// Compiled into strip.qsb by .github/workflows/shader.yml, with Qt's qsb tool:
+//   pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o strip.qsb strip.frag
+// The uniforms keep the names of the gallery's first version: t (how full), isik (the light running along the bottom), tohum (seed),
+// zemin (ground), vurgu and vurgu2 (accents), boyut (size), dikey (the capsules' top and bottom), k1 and k2 (their left and right edges).
 
-struct buf
-{
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float t;
@@ -21,132 +22,70 @@ struct buf
     vec4 k2;
 };
 
-uniform buf _109;
-
-varying vec2 qt_TexCoord0;
-
-vec2 kap(vec2 p, vec2 k, float solYol, float sagYol)
-{
-    float yr = (_109.dikey.y - _109.dikey.x) * 0.5;
-    float r = min(yr, 17.0);
-    vec2 q = (abs(p - vec2((k.x + k.y) * 0.5, (_109.dikey.x + _109.dikey.y) * 0.5)) - vec2((k.y - k.x) * 0.5, yr)) + vec2(r);
-    float d = (length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0)) - r;
-    return vec2(d, (p.x < ((k.x + k.y) * 0.5)) ? solYol : sagYol);
+// How far a point is from a capsule, and how far the capsule has to reach on this side: half the gap to its neighbour. The gaps are
+// seldom equal, so the reach changes gradually along the capsule: when it jumped in the middle, the strip was cut straight through there.
+vec2 capsule(vec2 p, vec2 k, float left, float right) {
+    float half_height = (dikey.y - dikey.x) * 0.5;
+    float r = min(half_height, 17.0);
+    vec2 q = abs(p - vec2((k.x + k.y) * 0.5, (dikey.x + dikey.y) * 0.5)) - vec2((k.y - k.x) * 0.5, half_height) + vec2(r);
+    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    return vec2(d, mix(left, right, smoothstep(k.x, max(k.y, k.x + 1.0), p.x)));
 }
 
-float h2(vec2 p)
-{
-    vec3 q = fract(p.xyx * 0.103100001811981201171875);
-    q += vec3(dot(q, q.yzx + vec3(33.3300018310546875)));
+float random(vec2 p) {
+    vec3 q = fract(p.xyx * 0.1031);
+    q += vec3(dot(q, q.yzx + vec3(33.33)));
     return fract((q.x + q.y) * q.z);
 }
 
-float gur(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = (f * f) * (vec2(3.0) - (f * 2.0));
-    vec2 param = i;
-    vec2 param_1 = i + vec2(1.0, 0.0);
-    vec2 param_2 = i + vec2(0.0, 1.0);
-    vec2 param_3 = i + vec2(1.0);
-    return mix(mix(h2(param), h2(param_1), f.x), mix(h2(param_2), h2(param_3), f.x), f.y);
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(random(i), random(i + vec2(1.0, 0.0)), f.x), mix(random(i + vec2(0.0, 1.0)), random(i + vec2(1.0)), f.x), f.y);
 }
 
-void main()
-{
-    vec2 p = qt_TexCoord0 * _109.boyut;
-    float a1 = (_109.k1.z - _109.k1.y) * 0.5;
-    float a2 = (_109.k2.x - _109.k1.w) * 0.5;
-    float a3 = (_109.k2.z - _109.k2.y) * 0.5;
-    vec2 param = p;
-    vec2 param_1 = _109.k1.xy;
-    float param_2 = a1;
-    float param_3 = a1;
-    vec2 e = kap(param, param_1, param_2, param_3);
-    vec2 param_4 = p;
-    vec2 param_5 = _109.k1.zw;
-    float param_6 = a1;
-    float param_7 = a2;
-    vec2 f = kap(param_4, param_5, param_6, param_7);
-    if (f.x < e.x)
-    {
-        e = f;
-    }
-    vec2 param_8 = p;
-    vec2 param_9 = _109.k2.xy;
-    float param_10 = a2;
-    float param_11 = (_109.k2.w > _109.k2.z) ? a3 : a2;
-    f = kap(param_8, param_9, param_10, param_11);
-    if (f.x < e.x)
-    {
-        e = f;
-    }
-    if (_109.k2.w > _109.k2.z)
-    {
-        vec2 param_12 = p;
-        vec2 param_13 = _109.k2.zw;
-        float param_14 = a3;
-        float param_15 = a3;
-        f = kap(param_12, param_13, param_14, param_15);
-        if (f.x < e.x)
-        {
-            e = f;
-        }
-    }
-    float yan = smoothstep(0.0, 46.0, e.x);
-    float ara = sin(_109.t * 3.141590118408203125);
-    float cy = (p.y - ((_109.dikey.x + _109.dikey.y) * 0.5)) / _109.boyut.y;
-    vec2 param_16 = vec2((p.x * 0.026000000536441802978515625) + _109.tohum, (p.y * 0.070000000298023223876953125) + (_109.t * 2.0));
-    vec2 param_17 = vec2(p.x * 0.070000000298023223876953125, (p.y * 0.10999999940395355224609375) - (_109.t * 3.0)) + vec2(_109.tohum);
-    float d = e.x + (((((cy * cy) * 150.0) + (((gur(param_16) - 0.5) * 40.0) * yan)) + ((gur(param_17) - 0.5) * 10.0)) * ara);
-    float on = (_109.t * (e.y + 14.0)) + 0.0;
-    float u = d - on;
-    float dolu = 1.0 - smoothstep(-0.800000011920928955078125, 0.800000011920928955078125, u);
-    dolu = max(dolu, step(0.999000012874603271484375, _109.t));
-    float bas = smoothstep(0.0, 0.100000001490116119384765625, _109.t);
-    float par = ara * bas;
-    float ic = exp((-max(-u, 0.0)) / 30.0) * dolu;
-    float dis = exp((-max(u, 0.0)) / 11.0) * (1.0 - dolu);
-    float cekirdek = exp((-abs(u)) / 2.2000000476837158203125);
-    vec3 v = mix(_109.vurgu.xyz, _109.vurgu2.xyz, vec3(0.5 + (0.5 * sin((p.x * 0.006000000052154064178466796875) + _109.tohum))));
-    vec3 c = mix(_109.zemin.xyz, v, vec3(min(1.0, par * 1.14999997615814208984375) * ((0.699999988079071044921875 * ic) + ((0.300000011920928955078125 * cekirdek) * dolu))));
-    float alfa = dolu * bas;
-    vec4 s = vec4(c * alfa, alfa);
-    float g = min(1.0, par * ((dis * 0.4199999868869781494140625) + ((cekirdek * 0.699999988079071044921875) * (1.0 - dolu))));
-    s += (vec4(v * g, g) * (1.0 - s.w));
-    bool _533 = _109.isik > 0.0;
-    bool _539;
-    if (_533)
-    {
-        _539 = _109.isik < 1.0;
-    }
-    else
-    {
-        _539 = _533;
-    }
-    if (_539)
-    {
-        float x = mix(-0.1500000059604644775390625, 1.14999997615814208984375, _109.isik) * _109.boyut.x;
-        float dx = (p.x - x) / _109.boyut.x;
-        float _561;
-        if (dx < 0.0)
-        {
-            _561 = exp(dx * 8.0);
-        }
-        else
-        {
-            _561 = exp((-dx) * 60.0);
-        }
-        float kuy = _561;
-        float alt = _109.boyut.y - p.y;
-        float l = ((kuy * ((1.0 * (1.0 - smoothstep(1.39999997615814208984375, 2.7999999523162841796875, alt))) + (0.3400000035762786865234375 * exp((-alt) / 8.0)))) * smoothstep(0.0, 0.07999999821186065673828125, _109.isik)) * smoothstep(1.0, 0.85000002384185791015625, _109.isik);
-        vec4 _607 = s;
-        vec3 _618 = mix(_607.xyz, mix(v, vec3(1.0), vec3(0.3499999940395355224609375 * kuy)), vec3(l));
-        s.x = _618.x;
-        s.y = _618.y;
-        s.z = _618.z;
-    }
-    gl_FragData[0] = s * _109.qt_Opacity;
-}
+vec2 nearer(vec2 a, vec2 b) { return b.x < a.x ? b : a; }
 
+void main() {
+    vec2 p = qt_TexCoord0 * boyut;
+    bool fourth = k2.w > k2.z;
+    float gap1 = (k1.z - k1.y) * 0.5, gap2 = (k2.x - k1.w) * 0.5, gap3 = (k2.z - k2.y) * 0.5;
+    vec2 e = capsule(p, k1.xy, gap1, gap1);
+    e = nearer(e, capsule(p, k1.zw, gap1, gap2));
+    e = nearer(e, capsule(p, k2.xy, gap2, fourth ? gap3 : gap2));
+    if (fourth)
+        e = nearer(e, capsule(p, k2.zw, gap3, gap3));
+
+    // The edge
+    float away = smoothstep(0.0, 46.0, e.x);
+    float middle = sin(t * 3.14159);   // it is wildest half-way
+    float cy = (p.y - (dikey.x + dikey.y) * 0.5) / boyut.y;
+    float d = e.x + (cy * cy * 150.0
+                     + (noise(vec2(p.x * 0.026 + tohum, p.y * 0.07 + t * 2.0)) - 0.5) * 40.0 * away
+                     + (noise(vec2(p.x * 0.07, p.y * 0.11 - t * 3.0) + vec2(tohum)) - 0.5) * 10.0) * middle;
+    float u = d - t * (e.y + 14.0);
+    float full = max(1.0 - smoothstep(-0.8, 0.8, u), step(0.999, t));
+
+    // The colour: the ground, with the accents along the edge
+    float start = smoothstep(0.0, 0.1, t);
+    float glow = middle * start;
+    float inside = exp(-max(-u, 0.0) / 30.0) * full;
+    float outside = exp(-max(u, 0.0) / 11.0) * (1.0 - full);
+    float core = exp(-abs(u) / 2.2);
+    vec3 accent = mix(vurgu.rgb, vurgu2.rgb, 0.5 + 0.5 * sin(p.x * 0.006 + tohum));
+    vec3 c = mix(zemin.rgb, accent, min(1.0, glow * 1.15) * (0.7 * inside + 0.3 * core * full));
+    float alpha = full * start;
+    vec4 s = vec4(c * alpha, alpha);
+    float g = min(1.0, glow * (outside * 0.42 + core * 0.7 * (1.0 - full)));
+    s += vec4(accent * g, g) * (1.0 - s.a);
+
+    // The light along the bottom
+    if (isik > 0.0 && isik < 1.0) {
+        float dx = (p.x - mix(-0.15, 1.15, isik) * boyut.x) / boyut.x;
+        float tail = dx < 0.0 ? exp(dx * 8.0) : exp(-dx * 60.0);
+        float up = boyut.y - p.y;
+        float l = tail * (1.0 - smoothstep(1.4, 2.8, up) + 0.34 * exp(-up / 8.0)) * smoothstep(0.0, 0.08, isik) * (1.0 - smoothstep(0.85, 1.0, isik));
+        s.rgb = mix(s.rgb, mix(accent, vec3(1.0), 0.35 * tail), l);
+    }
+    fragColor = s * qt_Opacity;
+}
