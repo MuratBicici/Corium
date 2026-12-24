@@ -11,6 +11,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install PySide6==6.12.1
-      - run: pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o strip.qsb src/corium/qml/strip/strip.frag
+      # -c: Windows' own compiler (fxc) runs here, not on the user's computer while the strip fills for the first time
+      - run: |
+          $fxc = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/fxc.exe" | Select-Object -Last 1
+          $env:PATH = "$($fxc.DirectoryName);$env:PATH"
+          pyside6-qsb --glsl "100 es,120,150" --hlsl 50 -c --msl 12 -o strip.qsb src/corium/qml/strip/strip.frag
+          pyside6-qsb --dump strip.qsb | Select-String 'DXBC|HLSL'
       - uses: actions/upload-artifact@v4
         with: { name: strip, path: strip.qsb, if-no-files-found: error }
