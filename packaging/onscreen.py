@@ -141,6 +141,8 @@ def main() -> int:
     if install(next(SETUPS.glob("Corium-*-setup.exe"))):
         return 1
     settings("corium", language="tr", welcomed=True)
+    for name in MODULES:
+        settings(name.lower(), language="tr", welcomed=True)
     settings("domium", win_key=True)
     walls = Path.home() / "Pictures/walls"
     for folder in ("Wallpaper", "4K/Wallpaper"):

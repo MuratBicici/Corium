@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PIL import ImageGrab
 
+if not os.environ.get("GITHUB_ACTIONS"):
+    sys.exit("Only for the build server: this installs and removes programs.")
 SETUPS, OLD, OUT = (Path(text).resolve() for text in sys.argv[1:4])
 LOCAL, MENU = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
 DATA, PROGRAMS = LOCAL / "ium", LOCAL / "Programs"
