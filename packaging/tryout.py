@@ -145,7 +145,7 @@ def main() -> int:
 
     before = len(log())
     wizard = subprocess.Popen([str(new), "/LANG=tr"])  # now with its pages, as somebody sees it who opens it
-    for page, keys in (("licence", (0x12, 0x4B)), ("folder", ()), ("tasks", ()), ("ready", ())):  # Alt+K: "Anlaşmayı kabul ediyorum"
+    for page, keys in (("licence", (0x12, 0x45)), ("folder", ()), ("ready", ())):  # Alt+E: "Anlaşmayı kabul ediyorum"
         time.sleep(3)
         picture(f"wizard-{page}")
         if keys:
@@ -153,7 +153,11 @@ def main() -> int:
             time.sleep(0.5)
             picture(f"wizard-{page}-accepted")
         press(0x0D)
-    check("the wizard installs and starts it", wait(lambda: "is ready" in log()[before:], 60) and wizard.wait(20) == 0)
+    check("the wizard installs", wait(lambda: (MENU / "Corium.lnk").exists(), 60))
+    time.sleep(6)
+    picture("wizard-finished")
+    press(0x0D)
+    check("the wizard starts it", wait(lambda: "is ready" in log()[before:], 60) and wizard.wait(20) == 0)
     time.sleep(6)
     picture("after-the-wizard")
     remove("Corium")
