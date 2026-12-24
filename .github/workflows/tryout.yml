@@ -1,11 +1,13 @@
 # The published installers on an empty computer, with pictures of what was on its screen. Started by hand:
 #     gh workflow run tryout.yml -f older=0.3.2 -f build=<run id>
+#     gh workflow run tryout.yml -f older=0.3.2 -f script=onscreen
 name: Try the installers
 on:
   workflow_dispatch:
     inputs:
       older: { description: "The Corium to update from", required: true }
       build: { description: "A build of Corium to try before it is published (run id); empty: the published one", required: false }
+      script: { description: "tryout: the installers; onscreen: everything clicked", required: false, default: tryout }
 permissions: { contents: read, actions: read }
 jobs:
   tryout:
@@ -31,7 +33,7 @@ jobs:
           gh release download "v${{ inputs.older }}" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -D older
           if ($LASTEXITCODE) { exit 1 }
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size" }
-      - run: python packaging/tryout.py setups (Get-Item older/*.exe).FullName pictures
+      - run: python packaging/${{ inputs.script }}.py setups (Get-Item older/*.exe).FullName pictures
         shell: pwsh
       - uses: actions/upload-artifact@v4
         if: always()
