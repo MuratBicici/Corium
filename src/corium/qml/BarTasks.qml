@@ -20,6 +20,10 @@ Row {
     readonly property int slot: Math.max(19, Math.min(30, Math.floor(room / Math.max(1, icons.count))))
     width: Math.min(implicitWidth, Math.max(slot, room))
     clip: implicitWidth > width + 0.5
+    // The icons of the start are simply there; those that come and go later grow and fold away. Without this the first moments, when
+    // the modules start one after another, would be spent on drawing the growing icons
+    property bool lively: false
+    Timer { interval: 1500; running: true; onTriggered: tasksPiece.lively = true }
     // While icons are being rearranged, one that changes place slides there from where it was
     readonly property bool arranging: tasks.dragging || settle.running
     Timer { id: settle; interval: 400 }  // the last moves after letting go
@@ -46,7 +50,7 @@ Row {
             height: tasksPiece.height
             clip: width < tasksPiece.slot - 0.5
             z: mouse.dragging ? 2 : slide !== 0 ? 1 : 0
-            Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: tasksPiece.lively; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
             // The row puts it in its new place at once; it is drawn where it was and slides over
             onXChanged: {

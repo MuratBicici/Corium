@@ -10,14 +10,18 @@ from iumkit.app import launch_command
 from iumkit.manifest import Manifest
 from iumkit.module import Module, run
 from iumkit.offer import BESIDE
+from iumkit.paths import module_root
+from iumkit.store import read_json
 from iumkit.updates import Subject
 from PySide6.QtCore import Property, QRect, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu
 
+from . import graphics
 from .bar import Bar, Piece
 from .catalog import Catalog
 from .hosting import ALONE, Modules
+from .places import cleaned
 from .tasks import Tasks
 
 # QML's garbage collection in one go, not in steps: when the bar was made again (a module was added) between two steps, the
@@ -33,6 +37,8 @@ os.environ["QML_DISABLE_DISK_CACHE"] = "1"
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
 CARD = "corium/updates"  # the key of our card on Nuntium
+UNDRAWN = 400            # ms: the modules start then even if the bar's first picture has not been drawn (no screen, a locked one)
+REMEMBER = 5000          # ms after the last module has started: by then its piece has the width it keeps
 
 
 def place(anchor: QRect, free: QRect) -> tuple[QRect, dict]:
@@ -60,7 +66,9 @@ class Corium(Module):
     """The host: the other modules get Corium's colours, their tray menus live in Corium's and their pieces on its bar."""
 
     defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "strip": True, "pinned": [], "order": [], "pins_taken": False,
-                                "arrived": False, "apart_kept": []}
+                                "arrived": False, "apart_kept": [],
+                                "places": {},  # the modules' pieces on the bar as they were last: key -> [capsule, order, width]
+                                "arranged": {}}  # the pieces the user has moved (places.py)
     trims = False  # the modules and the bar live in this process too: trimming it after every window would slow them all
     menu = (("tray_open", "show"), ("tray_bar", "bar"), ("settings", "settings"))
     greeting = Signal()
@@ -77,10 +85,14 @@ class Corium(Module):
         self.tray.contextMenu().aboutToShow.connect(self._menus)
         self.bar = Bar(self.theme, self.i18n)
         self.bar.fill_gaps(self.settings.get("strip"))
+        self.bar.arrangement(cleaned(self.settings.get("arranged")))
+        self.bar.moved.connect(lambda moved: self.settings.set("arranged", moved))
         # The genie (genie.py) is not used for now: Windows' own animation stays
-        self.tasks = Tasks(self.i18n, self.settings)  # the open windows and the pinned apps, for the bar
+        self.tasks = Tasks(self.i18n, self.settings, icons=module_root("corium") / "icons.json")  # the open windows and the pinned apps, for the bar
         self.modules.changed.connect(self._pieces)
         self.modules.changed.connect(self.updates.changed)
+        self.modules.started.connect(self._all_started)
+        self._waiting = False  # for the bar's first picture, before the modules start
         self.settings.changed.connect(self._setting)
         QTimer.singleShot(0, self._start)
 
@@ -97,6 +109,8 @@ class Corium(Module):
             self._show_bar()
         elif key == "strip":
             self.bar.fill_gaps(self.settings.get("strip"))
+        elif key == "arranged":  # put back in the settings
+            self.bar.arrangement(cleaned(self.settings.get("arranged")))
 
     # --- updates: Corium's own and those of the modules it runs ---
     def update_subjects(self) -> list[Subject]:
@@ -125,12 +139,48 @@ class Corium(Module):
         if key == CARD and action == "look":
             QTimer.singleShot(0, self, self.show_settings)
 
+    # --- the start: first the bar with what Corium has itself, then the open windows, then the modules one by one ---
     def _start(self) -> None:
-        self.modules.start()
+        if not self.settings.get("arrived") and BESIDE in sys.argv:
+            self.settings.set("bar", False)
+        self._waiting = True
+        if self.settings.get("bar"):
+            self._pieces()
+            self.bar.expect(self._places())
+            self.bar.drawn.connect(self._go_on)
+            self.tasks.start()  # quick, the icons are kept: they belong to the first picture
+            if self.bar.show():
+                QTimer.singleShot(UNDRAWN, self, self._go_on)
+                return
+        self._go_on()
+
+    def _go_on(self) -> None:
+        if not self._waiting:
+            return
+        self._waiting = False
+        if self.settings.get("bar"):
+            self._show_bar()
+        self.modules.begin()
+
+    def _places(self) -> dict:
+        """Where the modules' pieces were the last time. Not in the middle: it grows to both sides, and Corium's clock is there already."""
+        found = {}
+        for key, place in self.settings.get("places").items():
+            if self.modules.wanted(key.partition("/")[0]) and isinstance(place, list) and len(place) == 3 and place[0] in ("left", "right"):
+                found[key] = tuple(place)
+        return found
+
+    def _all_started(self) -> None:
+        graphics.let_go()  # by now also when the bar was slow to be drawn
         if not self.settings.get("arrived"):
             self._arrive()
-        self._pieces()
-        self._show_bar()
+        self.bar.expect({})
+        QTimer.singleShot(REMEMBER, self, self._remember)
+
+    def _remember(self) -> None:
+        if self.bar.shown and not self._waiting:
+            own = self.manifest.id + "/"
+            self.settings.set("places", {key: place for key, place in self.bar.widths().items() if not key.startswith(own)})
 
     # --- the first start: the modules that were installed before Corium ---
     def _arrive(self) -> None:
@@ -138,8 +188,6 @@ class Corium(Module):
         together, not a bar along the top of the screen: it stays off, and Corium's window offers it."""
         self.settings.set("arrived", True)
         self.theme.family.set("host_offered", True)  # should Corium go again one day, the modules do not ask for it
-        if BESIDE in sys.argv:
-            self.settings.set("bar", False)
         guests = [g for g in self.modules.guests() if g.packed]
         self._came = [g.name for g in guests]
         for guest in guests:
@@ -160,8 +208,8 @@ class Corium(Module):
         self.greeting.emit()
 
     def start_with_windows(self) -> None:
-        """For the modules: one that started with Windows runs inside Corium now."""
-        if launch.current is not None:
+        """For the modules: one that started with Windows runs inside Corium now. Called from a worker thread."""
+        if launch.current is not None and not autostart.switched_off(self.manifest.name):
             autostart.enable(self.manifest.name, launch_command(self.manifest, "--wait"))
 
     def _pieces(self) -> None:
@@ -172,7 +220,8 @@ class Corium(Module):
         if self.settings.get("bar"):
             self.theme.follow_wallpaper()
             self.tasks.start()
-            self.bar.show()
+            if not self.bar.shown:
+                self.bar.show()
         else:
             self.bar.hide()
             self.tasks.stop()  # nothing shows them
@@ -221,6 +270,7 @@ class Corium(Module):
             self._guest_actions.append(menu.insertSeparator(first))
 
     def stop(self) -> None:
+        self._waiting = False
         self.bar.stop()  # first: the pieces show objects of the modules
         self.tasks.stop()
         self.modules.stop_all()
@@ -228,4 +278,6 @@ class Corium(Module):
 
 
 def main() -> int:
+    if not {"--quit", "--register"} & set(sys.argv) and read_json(module_root("corium") / "settings.json", {}).get("bar", True):
+        graphics.wake()
     return run(Corium, HERE)

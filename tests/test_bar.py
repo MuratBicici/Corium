@@ -9,11 +9,14 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 from iumkit.manifest import Manifest
+from PySide6.QtCore import QRect
 
+from corium import bar as bar_module
 from corium.appbar import APPBARDATA, band
-from corium.bar import Piece, arrange
+from corium.bar import BarWindow, Piece, arrange, whole
 from corium.main import HERE
 
 
@@ -21,6 +24,33 @@ def test_strip_along_the_top():
     assert band((0, 0, 2560, 1600), 0, 54) == (0, 0, 2560, 54)
     assert band((-1920, 0, 0, 1080), 40, 36) == (-1920, 40, 0, 76)  # a screen on the left, below another bar
     assert band((0, 0, 800, 30), 0, 54) == (0, 0, 800, 30)  # never past the screen
+
+
+def test_the_bar_is_a_whole_number_of_screen_pixels_wide(monkeypatch):
+    """2560.5 pixels would be stretched over 2561, and every sign in the right capsule would be a little soft."""
+    assert [whole(2560, r) for r in (1, 1.25, 1.5, 1.75, 2)] == [2560, 2048, 1708, 1464, 1280]
+    assert whole(2560, 1.33) == 0  # none near: today's width stays
+
+    class Window:
+        def winId(self): return 1
+        def isVisible(self): return False
+        def setProperty(self, _name, value): self.over = value
+        def setGeometry(self, rect): self.rect = rect
+
+    def placed(area, ratio, *others):
+        screen = SimpleNamespace(geometry=lambda: area, devicePixelRatio=lambda: ratio)
+        beside = [SimpleNamespace(geometry=lambda o=o: o) for o in others]
+        monkeypatch.setattr(bar_module, "QGuiApplication", SimpleNamespace(screens=lambda: [screen, *beside]))
+        window = BarWindow(SimpleNamespace(create=Window), screen)
+        window.place()
+        return window.window.rect.width(), round(window.window.over * ratio, 3)
+
+    here = QRect(0, 0, 1707, 1067)
+    assert placed(here, 1.5) == (1708, 2)                                  # 2562 pixels, two of them beyond the edge
+    assert placed(here, 1.5, QRect(2560, 0, 1920, 1080)) == (1707, 0)      # there they would show on the other screen
+    assert placed(here, 1.5, QRect(-1920, 0, 1920, 1080)) == (1708, 2)     # on the left it is in nobody's way
+    assert placed(here, 1.5, QRect(2560, 500, 1920, 1080)) == (1708, 2)    # nor below the bar
+    assert placed(QRect(0, 0, 2048, 1280), 1.25) == (2048, 0)
 
 
 def test_appbardata_has_the_size_windows_expects():

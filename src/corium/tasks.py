@@ -17,6 +17,7 @@ from ctypes import wintypes as w
 from dataclasses import dataclass
 from pathlib import Path
 
+from iumkit.store import read_json, write_json
 from PySide6.QtCore import Property, QAbstractListModel, QBuffer, QByteArray, QCoreApplication, QFileInfo, QIODevice, QModelIndex, QPoint, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QFileIconProvider, QMenu, QToolTip
@@ -47,6 +48,7 @@ CHECK_EVERY = 3000  # ms: the light check for what the notices miss
 LEAVE = 220         # ms: a closed window's icon folds away in this time
 ICON = 16           # logical pixels
 ORDER_KEEP = 200    # apps whose place is remembered
+ICONS_KEEP = 60     # programs whose icon is kept for the next start
 FRAME_HOST = "applicationframehost.exe"  # draws the frame of store apps; the app itself is a window inside, of another process
 PINS = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar"
 
@@ -251,7 +253,8 @@ class Tasks(QAbstractListModel):
     UID, TITLE, ICON_URL, ACTIVE, LEAVING, PINNED, RUNNING = range(Qt.ItemDataRole.UserRole + 1, Qt.ItemDataRole.UserRole + 8)
     draggingChanged = Signal()
 
-    def __init__(self, i18n, settings, win32=None, launch=None, genie=None) -> None:
+    def __init__(self, i18n, settings, win32=None, launch=None, genie=None, icons: Path | None = None) -> None:
+        """icons: where the programs' icons are kept from one start to the next. Asking the shell for the first one takes it a while."""
         super().__init__()
         self._i18n, self._settings = i18n, settings
         self._genie = genie  # the windows going down into their icons, and out of them (genie.py)
@@ -265,6 +268,8 @@ class Tasks(QAbstractListModel):
         self._hooks: list = []
         self._callback = None
         self._exe_icons: dict[str, str] = {}
+        self._icon_file = icons
+        self._kept_icons: dict[str, str] = read_json(icons, {}) if icons else {}
         self._provider: QFileIconProvider | None = None
         self._again = QTimer(self, singleShot=True, interval=40)  # notices come in bursts: one look after them
         self._again.timeout.connect(self.refresh)
@@ -480,11 +485,34 @@ class Tasks(QAbstractListModel):
 
     def _program_icon(self, exe: str) -> str:
         if exe not in self._exe_icons:
-            self._provider = self._provider or QFileIconProvider()
             size = _pixels()
-            picture = self._provider.icon(QFileInfo(exe)).pixmap(size, size).toImage() if exe else QImage()
-            self._exe_icons[exe] = _data_url(picture, size) if not picture.isNull() else ""
+            mark = self._icon_mark(exe, size)
+            if mark not in self._kept_icons:
+                self._provider = self._provider or QFileIconProvider()
+                picture = self._provider.icon(QFileInfo(exe)).pixmap(size, size).toImage() if exe else QImage()
+                self._exe_icons[exe] = _data_url(picture, size) if not picture.isNull() else ""
+                self._keep_icon(mark, self._exe_icons[exe])
+            else:
+                self._exe_icons[exe] = self._kept_icons[mark]
         return self._exe_icons[exe]
+
+    def _icon_mark(self, exe: str, size: int) -> str:
+        """Another one after the program was updated, and for another scaling; "" when there is no such file."""
+        try:
+            return f"{app_key(exe)}|{os.stat(exe).st_mtime_ns}|{size}"
+        except OSError:
+            return ""
+
+    def _keep_icon(self, mark: str, icon: str) -> None:
+        if not self._icon_file or not mark or not icon:
+            return
+        same = mark.partition("|")[0] + "|"
+        others = {k: v for k, v in self._kept_icons.items() if not (k.startswith(same) and k.endswith("|" + mark.rpartition("|")[2]))}
+        self._kept_icons = dict([*others.items(), (mark, icon)][-ICONS_KEEP:])
+        try:
+            write_json(self._icon_file, self._kept_icons)
+        except OSError as error:
+            log.info("The icons could not be kept: %s", error)
 
     # --- what the mouse does ---
     @Slot(str)

@@ -250,6 +250,26 @@ Item {
                 title: root.t.bar
                 SettingSwitch { key: "bar"; text: root.t.bar_show; hint: root.t.bar_hint }
                 SettingSwitch { key: "strip"; enabled: settings.values.bar; text: root.t.strip; hint: root.t.strip_hint }
+                Item {   // the pieces the user has moved, back to where they were at first
+                    id: orderRow
+                    readonly property var arranged: settings.values.arranged || {}
+                    width: parent.width; height: Math.max(putBack.height, orderWords.height); enabled: settings.values.bar; opacity: enabled ? 1 : 0.5
+                    Column {
+                        id: orderWords
+                        anchors { left: parent.left; right: putBack.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                        spacing: 2
+                        Label { width: parent.width; wrapMode: Text.Wrap; text: root.t.order }
+                        Label { width: parent.width; wrapMode: Text.Wrap; dim: true; text: root.t.order_hint }
+                    }
+                    Pill {
+                        id: putBack
+                        objectName: "putBack"
+                        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                        implicitHeight: 32; side: 14; text: root.t.order_back
+                        enabled: orderRow.enabled && Object.keys(orderRow.arranged).length > 0
+                        onClicked: settings.write("arranged", {})
+                    }
+                }
             }
         }
     }

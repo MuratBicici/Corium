@@ -15,23 +15,27 @@ import importlib
 import logging
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.util import find_spec
 from pathlib import Path
 
 from iumkit import __version__ as engine_version
 from iumkit import autostart, launch, packs, registry, updates
-from iumkit.app import SETTLED, Instance
+from iumkit.app import SETTLED, Instance, send
 from iumkit.manifest import Manifest, ManifestError, engine_fits
 from iumkit.paths import module_root
 from iumkit.store import Settings
 from PySide6.QtCore import Property, QFileSystemWatcher, QObject, QTimer, Signal, Slot
 
+from .appbar import WINDOWS, taskbar
+
 log = logging.getLogger("corium.hosting")
 
 HOSTED, ALONE, OFF, STOPPED, BROKEN = "hosted", "alone", "off", "stopped", "broken"
+PATIENCE = 30  # s: how long a module waits for Windows' taskbar
 
 
 @dataclass
@@ -50,6 +54,7 @@ class Guest:
     program: str = ""                # the module's own program; "" when the module belongs to Corium
     ours: bool = False               # it belongs to Corium
     seen: int = 0                    # when its entry in the registry was written
+    waiting: list[str] = field(default_factory=list)  # commands that came before it was started
 
     @property
     def packed(self) -> bool:
@@ -101,9 +106,12 @@ class Modules(QObject):
     """In QML: `modules.entries` and `modules.setOn(id, on)`. The setting `hosted` keeps the modules switched off."""
 
     changed = Signal()
+    started = Signal()  # every module that `begin` lined up has had its turn
 
-    def __init__(self, host, qt, settings: Settings, find: Callable[[], list[dict]] = registry.installed, own_id: str = "corium") -> None:
+    def __init__(self, host, qt, settings: Settings, find: Callable[[], list[dict]] = registry.installed, own_id: str = "corium",
+                 shell: Callable[[], object] = taskbar) -> None:
         super().__init__()
+        self._shell = shell  # is Windows' taskbar there?
         self._host, self._qt, self._settings, self._find, self._own = host, qt, settings, find, own_id
         self._guests: dict[str, Guest] = {}
         self._jobs = updates.Jobs()
@@ -113,12 +121,21 @@ class Modules(QObject):
         self._taking: dict[str, float] = {}  # asked to quit so that Corium can run them -> until when
         self._taker = QTimer(self, interval=400)
         self._taker.timeout.connect(self._take_on)
+        self._line: list[str] = []           # modules still to be started, the next one first
+        self._turn = QTimer(self, singleShot=True, interval=0)
+        self._turn.timeout.connect(self._next)
+        self._after_taskbar: set[str] = set()
+        self._held = 0.0                     # until when modules wait for the taskbar
+        self._joined: list[str] = []         # names of modules that started here and may still start with Windows on their own
+        self._join = QTimer(self, singleShot=True, interval=800)  # begins anew with every module: not while others are still to start
+        self._join.timeout.connect(self._take_over_autostart)
         # modules installed, installed again or removed while Corium runs
         registry.folder().mkdir(parents=True, exist_ok=True)
         self._settle = QTimer(self, singleShot=True, interval=300)
         self._settle.timeout.connect(self.look_again)
         self._watcher = QFileSystemWatcher([str(registry.folder())], self)
-        self._watcher.directoryChanged.connect(lambda _path: self._settle.start())
+        self._begun = False                  # before that nothing is to be started: `begin` looks for itself
+        self._watcher.directoryChanged.connect(lambda _path: self._settle.start() if self._begun else None)
 
     # --- what the others see ---
     def guests(self) -> list[Guest]:
@@ -142,22 +159,28 @@ class Modules(QObject):
     entries = Property("QVariantList", _list, notify=changed)
 
     # --- starting and stopping ---
-    def scan(self) -> None:
-        """Picks up modules installed since the last look. The ones already known keep their state."""
+    def scan(self, starting: bool = False) -> None:
+        """Picks up modules installed since the last look. The ones already known keep their state.
+        starting: they start right after this and get their number then, so their packs are not gone through twice."""
         for entry in self._find():
             module_id = entry.get("id", "")
             if module_id and module_id != self._own and entry.get("entry") and module_id not in self._guests:
                 guest = self._guests[module_id] = Guest(module_id, entry.get("name") or module_id, entry.get("version", ""), entry["entry"])
-                self._describe(guest, entry)
+                self._describe(guest, entry, numbered=not (starting and self.wanted(module_id)))
         self.changed.emit()
 
-    def _describe(self, guest: Guest, entry: dict) -> None:
+    def _describe(self, guest: Guest, entry: dict, numbered: bool = True) -> None:
         guest.entry, guest.origin, guest.repository, guest.seen = entry["entry"], entry.get("pack") or "", entry.get("update") or "", written(guest.id)
         guest.ours = entry.get("host") == self._own
         guest.program = "" if guest.ours else entry.get("executable") or ""
-        if guest.state != HOSTED and guest.packed:
-            newest = packs.best(guest.id, guest.bundled)
-            guest.version = newest.version if newest else entry.get("version", guest.version)
+        if guest.state != HOSTED and guest.packed and numbered:
+            guest.version = entry.get("version", guest.version)
+            self._number(guest)
+
+    def _number(self, guest: Guest) -> None:
+        """The version it would run with: the newest pack there is."""
+        newest = packs.best(guest.id, guest.bundled) if guest.packed else None
+        guest.version = newest.version if newest else guest.version
 
     def look_again(self) -> None:
         """The registry has changed: a new module starts, one that was installed again starts again, a removed one goes."""
@@ -166,6 +189,7 @@ class Modules(QObject):
             entry = entries.get(guest.id)
             if entry is None:
                 if guest.state != HOSTED:
+                    self._let_go(guest)  # it may have been in the line to start: installed again it finds its place free
                     del self._guests[guest.id]
             elif written(guest.id) != guest.seen:
                 self._describe(guest, entry)
@@ -178,36 +202,111 @@ class Modules(QObject):
                 self._start(guest)
         self.changed.emit()
 
-    def start(self) -> None:
-        self.scan()
-        for guest in self.guests():
-            if guest.state != HOSTED and self.wanted(guest.id):
+    def begin(self) -> None:
+        """Starts the modules one by one from the event loop, so the bar is drawn and answers in between. Then `started` is emitted.
+        First those that ask for it (`early` in module.json), then those with something on the bar, then the rest."""
+        self._begun = True
+        self.scan(starting=True)
+        said = {g.id: self._glance(g) for g in self.guests() if g.state != HOSTED and self.wanted(g.id)}
+        self._line = sorted(said, key=lambda i: (not said[i].early, not said[i].bar) if said[i] else (True, True))
+        self._after_taskbar = {i for i, manifest in said.items() if manifest and manifest.after_taskbar}
+        for module_id in self._line:  # their commands are taken from now on, and carried out when it is their turn
+            self._claim(self._guests[module_id])
+        self._held = time.monotonic() + PATIENCE
+        self._turn.start(0)
+
+    def _glance(self, guest: Guest) -> Manifest | None:
+        """Its module.json, before any of its code is loaded."""
+        try:
+            package = guest.entry.split(":")[0].split(".")[0]
+            if not guest.packed or launch.current is None and find_spec(package) is not None:
+                return Manifest.load(Path(find_spec(package).origin).parent / "module.json")
+            return packs.glance(guest.id, guest.bundled)
+        except Exception:  # noqa: BLE001  (it only decides the order; `_start` finds out and says what is wrong)
+            return None
+
+    def _next(self) -> None:
+        """The next module's turn. Meanwhile it may have been switched on or off, started by an installer, or removed."""
+        while self._line:
+            module_id = next((i for i in self._line if not self._has_to_wait(i)), None)
+            if module_id is None:
+                self._turn.start(200)
+                return
+            self._line.remove(module_id)
+            guest = self._guests.get(module_id)
+            if guest is not None and guest.state not in (HOSTED, STOPPED) and self.wanted(guest.id):
+                self._turn.start(0)  # first: whatever happens now, the others have their turn
                 self._start(guest)
-        self.changed.emit()
+                self.changed.emit()
+                return
+        self.started.emit()
+
+    def _has_to_wait(self, module_id: str) -> bool:
+        """One that stands in for the taskbar: with the sign-in Corium may be there before Explorer's."""
+        return WINDOWS and module_id in self._after_taskbar and time.monotonic() < self._held and not self._shell()
+
+    def start(self) -> None:
+        """All of them at once."""
+        self.begin()
+        self._held = 0.0
+        while self._line:
+            self._next()
+
+    def _claim(self, guest: Guest) -> bool:
+        """The module's place: the commands of its command line come here. False while a copy of its own runs."""
+        if guest.instance is None:
+            instance = Instance(guest.id, module_root(guest.id))
+            if not instance.claim_quietly():
+                return False
+            instance.received.connect(lambda text, guest=guest: self._command(guest, text))
+            guest.instance = instance
+        return True
+
+    def _let_go(self, guest: Guest) -> None:
+        guest.waiting.clear()
+        if guest.instance is not None:
+            guest.instance.release()
+            guest.instance = None
 
     def _start(self, guest: Guest) -> None:
-        instance = Instance(guest.id, module_root(guest.id))
-        if not instance.claim("wait"):  # a copy of its own is running; "wait" makes it do nothing
+        if not self._claim(guest):
             guest.state = ALONE
+            self._number(guest)
             log.info("%s runs on its own, Corium leaves it alone", guest.name)
             return
         try:
             module, manifest = self._make(guest)
         except Exception:
             log.exception("%s could not be started inside Corium", guest.name)
-            instance.release()
+            self._let_go(guest)
             guest.state = BROKEN
+            self._number(guest)
             return
-        guest.module, guest.instance, guest.manifest, guest.state = module, instance, manifest, HOSTED
+        guest.module, guest.manifest, guest.state = module, manifest, HOSTED
         guest.name, guest.version = manifest.name, manifest.version
-        instance.received.connect(lambda text, guest=guest: self._command(guest, text))
+        commands, guest.waiting = guest.waiting, []
+        for text in commands:
+            QTimer.singleShot(0, self, lambda text=text: self._command(guest, text))
         log.info("%s %s runs inside Corium", manifest.name, manifest.version)
-        if guest.packed and launch.current is not None and autostart.enabled(guest.name):
-            autostart.enable(guest.name, None)  # it would start on its own beside Corium: Corium starts with Windows instead
-            if start := getattr(self._host, "start_with_windows", None):
-                start()
+        if guest.packed and launch.current is not None:
+            self._joined.append(guest.name)
+            self._join.start()
         if guest.pack:
             QTimer.singleShot(SETTLED, self, lambda: packs.settled(guest.pack) if guest.module is module and guest.pack else None)
+
+    def _take_over_autostart(self) -> None:
+        """A module that starts with Windows on its own would do so beside Corium: Corium starts with Windows instead. Asking the
+        Task Scheduler takes a while, so on a thread."""
+        names, self._joined = self._joined, []
+        start = getattr(self._host, "start_with_windows", None)
+
+        def work() -> None:
+            for name in names:
+                if autostart.enabled(name):
+                    if start:
+                        start()  # first: should Corium end in between, something still starts
+                    autostart.enable(name, None)
+        threading.Thread(target=work, name="autostart", daemon=True).start()
 
     def _make(self, guest: Guest) -> tuple[object, Manifest]:
         package = guest.entry.split(":")[0].split(".")[0]
@@ -232,6 +331,13 @@ class Modules(QObject):
         raise LookupError(f"no version of {guest.name} fits this Corium")
 
     def _command(self, guest: Guest, text: str) -> None:
+        if guest.id in self._line and guest.state != HOSTED:  # still to be started
+            if text == "quit":
+                self._line.remove(guest.id)
+                QTimer.singleShot(0, self, lambda: self._stop(guest, STOPPED))
+            else:
+                guest.waiting.append(text)
+            return
         if guest.state != HOSTED:
             return
         if text == "quit" and guest.id in self._moving:
@@ -247,16 +353,22 @@ class Modules(QObject):
                 guest.module.stop()
             except Exception:
                 log.exception("%s did not stop cleanly", guest.name)
-            guest.instance.release()
-            guest.module = guest.instance = None
+            guest.module = None
             if guest.pack:
                 packs.settled(guest.pack)  # it ran and it stopped: that is no failure
+        self._let_go(guest)
         guest.state = state
         self.changed.emit()
 
     def stop_all(self) -> None:
-        for guest in self.hosted():
-            self._stop(guest, STOPPED)
+        self._line.clear()  # the end may come while they are still being started
+        self._turn.stop()
+        self._join.stop()
+        for guest in self.guests():
+            if guest.state == HOSTED:
+                self._stop(guest, STOPPED)
+            else:
+                self._let_go(guest)
 
     # --- updates ---
     def subjects(self) -> list[updates.Subject]:
@@ -277,8 +389,7 @@ class Modules(QObject):
             self._stop(guest, STOPPED)
             self._start(guest)
         else:
-            newest = packs.best(guest.id, guest.bundled) if guest.packed else None
-            guest.version = newest.version if newest else guest.version
+            self._number(guest)
             if guest.state == BROKEN and self.wanted(guest.id):
                 self._start(guest)
         self.changed.emit()
@@ -290,7 +401,8 @@ class Modules(QObject):
         guest = self._guests.get(module_id)
         if guest is None or guest.state != ALONE:
             return
-        Instance(guest.id, module_root(guest.id)).send("quit")
+        name = Instance(guest.id, module_root(guest.id)).name
+        threading.Thread(target=send, args=(name, "quit"), name="take", daemon=True).start()  # it may be busy, and the bar goes on drawing
         self._taking[guest.id] = time.monotonic() + 12
         self._taker.start()
 
@@ -385,8 +497,7 @@ class Modules(QObject):
         guest = self._guests.get(module_id)
         if guest is None or not guest.ours or module_id in self._moving:
             return
-        if guest.state == HOSTED:
-            self._stop(guest, STOPPED)
+        self._stop(guest, STOPPED)
         registry.unregister(guest.id)
         packs.remove(guest.id)
         del self._guests[guest.id]
@@ -411,7 +522,9 @@ class Modules(QObject):
     def open(self, module_id: str, command: str, x: float = 0, y: float = 0, width: float = 0, height: float = 0) -> None:
         """With a place on the screen, the module's window opens there as from its bar piece."""
         guest = self._guests.get(module_id)
-        if guest and guest.state == HOSTED and command in guest.manifest.commands:
+        if guest and module_id in self._line and guest.state != HOSTED:
+            self._command(guest, command)
+        elif guest and guest.state == HOSTED and command in guest.manifest.commands:
             if width:
                 guest.module.link.open(command, x, y, width, height)
             else:

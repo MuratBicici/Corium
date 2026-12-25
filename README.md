@@ -15,6 +15,7 @@ so they start once, use one set of colours and live in one tray menu. Part of th
   Apps can be pinned (the Windows taskbar's pins are taken once at the start) and moved by dragging; an app's windows
   stay together in its place. A right click pins or unpins, opens a new window or closes one.
   Store apps show their windows but cannot be pinned yet
+- The modules' pieces can be pulled to another place, also from one side of the bar to the other. Corium's window puts them back
 - English and Turkish
 
 Corium is optional: every ium module also runs on its own.
@@ -25,6 +26,8 @@ Windows 10 (1809) or later, 64-bit. Download `Corium-<version>-setup.exe` from t
 The files are not signed, so Windows may say that it does not know the publisher. The portable zip runs from any folder and keeps its data there.
 
 The modules are published one after another. Corium's list shows them all and says which ones are not published yet.
+
+When it starts with Windows, a task in Windows' Task Scheduler opens it at the sign-in itself: programs in the usual list of startup apps are held back for a while.
 
 ## The bar
 
