@@ -345,6 +345,8 @@ def main() -> int:
     check("nothing went wrong in the logs", not trouble, trouble[:8])
     crashes = [str(f) for f in DATA.glob("*/crash.log") if f.stat().st_size]
     check("nothing crashed", not crashes, crashes)
+    for name in crashes:
+        print(f"--- {name}\n" + Path(name).read_text(encoding="utf-8", errors="replace")[:20000], flush=True)
 
     check("Corium runs and starts with the sign-in", pids("Corium.exe") and starts("Corium") == "task", starts("Corium"))
     for name in (*MODULES, "Corium"):
