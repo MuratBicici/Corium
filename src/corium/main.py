@@ -25,6 +25,11 @@ from .tasks import Tasks
 # when an engine is made, so it has to be set before the first one.
 os.environ["QV4_GC_TIMELIMIT"] = "0"
 
+# No compiled QML on the disk: Qt borrows the names of its loaded modules from those files. After an update such a file is
+# replaced while Corium runs, Windows drops the old pages hours later, and then no window that imports QtQuick.Effects opens
+# any more ("Cannot install element ... into protected module"). A window takes 5 to 20 ms longer, the first time it opens.
+os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
 CARD = "corium/updates"  # the key of our card on Nuntium
