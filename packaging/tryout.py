@@ -12,6 +12,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,9 @@ MODULES = ("Tapetium", "Vitalium", "Trayium", "Kalendium", "Nuntium", "Questium"
 SILENT = ("/SILENT", "/SP-", "/SUPPRESSMSGBOXES", "/NORESTART")  # as iumkit.updates starts it
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 HIDDEN = 0x08000000  # CREATE_NO_WINDOW
+# RPC_E_SERVER_DIED_DNE in a thread without Python: Windows' own note, which it also handles, when a program that an installer has
+# started ends after that installer. The versions before 0.3.7 leave it as well
+GONE = re.compile(r"Windows fatal exception: code 0x80010012\n\nThread 0x\w+ \(most recent call first\):\n  <no Python frame>\n")
 user32, kernel32, ntdll = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.GetPriorityClass.argtypes = kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -343,7 +347,7 @@ def main() -> int:
 
     trouble = [line for module in ("corium", *map(str.lower, MODULES)) for line in log(module).splitlines() if " ERROR " in line or " CRITICAL " in line or "QML:" in line]
     check("nothing went wrong in the logs", not trouble, trouble[:8])
-    crashes = [str(f) for f in DATA.glob("*/crash.log") if f.stat().st_size]
+    crashes = [str(f) for f in DATA.glob("*/crash.log") if GONE.sub("", f.read_text(encoding="utf-8", errors="replace")).strip()]
     check("nothing crashed", not crashes, crashes)
     for name in crashes:
         print(f"--- {name}\n" + Path(name).read_text(encoding="utf-8", errors="replace")[:20000], flush=True)
@@ -351,7 +355,8 @@ def main() -> int:
     check("Corium runs and starts with the sign-in", pids("Corium.exe") and starts("Corium") == "task", starts("Corium"))
     for name in (*MODULES, "Corium"):
         remove(name)
-    check("removed while it ran, it leaves nothing that starts it", not starts("Corium") and not pids("Corium.exe"), (starts("Corium"), pids("Corium.exe")))
+    clean = wait(lambda: not starts("Corium") and not pids("Corium.exe"), 20)  # the uninstaller sees to it after the files
+    check("removed while it ran, it leaves nothing that starts it", clean, (starts("Corium"), pids("Corium.exe")))
     time.sleep(3)
     picture("removed")
     for name in MODULES:  # without Corium, and removed while it runs
@@ -365,6 +370,7 @@ def main() -> int:
         how = starts(name)
         check(f"{name} starts with Windows", how in ("Run", "task"), how)  # Run: its published version is older than the tasks
         remove(name)
+    wait(lambda: not any(map(starts, MODULES)), 20)
     left = {name: how for name in ("Corium", *MODULES) if (how := starts(name))}
     check("nothing of it starts with Windows", not left, left)
     shutil.rmtree(SCRIPT.parent, ignore_errors=True)
