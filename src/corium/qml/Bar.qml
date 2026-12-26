@@ -18,6 +18,9 @@ Window {
 
     function faded(hex, a) { const q = Qt.color(hex); return Qt.rgba(q.r, q.g, q.b, a) }
 
+    // A picture of one piece, for the place kept for it at the next start (bar.py)
+    function still(piece, file) { piece.grabToImage(shot => shot.saveToFile(file)) }
+
     // ----- the strip -----
     property bool filled: false     // set by Corium
     property bool instant: false    // the first look: no animation

@@ -28,6 +28,8 @@ The files are not signed, so Windows may say that it does not know the publisher
 The modules are published one after another. Corium's list shows them all and says which ones are not published yet.
 
 When it starts with Windows, a task in Windows' Task Scheduler opens it at the sign-in itself: programs in the usual list of startup apps are held back for a while.
+Loading Qt takes seconds while everything else starts too, so the bar's own picture is there first, without the clock; clicks work as soon as
+the bar itself has taken its place. The modules' pieces are pale until their module has started.
 
 ## The bar
 

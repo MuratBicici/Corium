@@ -1,23 +1,26 @@
 """Puts the engine, the hosted modules, the bar and the tray together."""
 
+import logging
 import os
 import sys
 from pathlib import Path
 from typing import ClassVar
 
+from . import early  # first: what it starts goes on while the lines below load Qt
+
+# isort: split
 from iumkit import autostart, launch
 from iumkit.app import launch_command
 from iumkit.manifest import Manifest
 from iumkit.module import Module, run
 from iumkit.offer import BESIDE
 from iumkit.paths import module_root
-from iumkit.store import read_json
 from iumkit.updates import Subject
 from PySide6.QtCore import Property, QRect, QTimer, Signal, Slot
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import QMenu
 
-from . import graphics
+from . import curtain, graphics
 from .bar import Bar, Piece
 from .catalog import Catalog
 from .hosting import ALONE, Modules
@@ -34,11 +37,14 @@ os.environ["QV4_GC_TIMELIMIT"] = "0"
 # any more ("Cannot install element ... into protected module"). A window takes 5 to 20 ms longer, the first time it opens.
 os.environ["QML_DISABLE_DISK_CACHE"] = "1"
 
+log = logging.getLogger("corium.main")
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
 CARD = "corium/updates"  # the key of our card on Nuntium
 UNDRAWN = 400            # ms: the modules start then even if the bar's first picture has not been drawn (no screen, a locked one)
-REMEMBER = 5000          # ms after the last module has started: by then its piece has the width it keeps
+OVERLAP = 400            # ms: the picture of the last start goes that long after the bar has been drawn
+STILLS = 500             # ms until the pictures of the pieces have been written
+REMEMBER = 5000          # ms after the last module has started, or the look has changed: by then the pieces have the width they keep
 
 
 def place(anchor: QRect, free: QRect) -> tuple[QRect, dict]:
@@ -83,7 +89,7 @@ class Corium(Module):
         self._guest_actions: list[QAction] = []
         self._guest_menus: list[QMenu] = []
         self.tray.contextMenu().aboutToShow.connect(self._menus)
-        self.bar = Bar(self.theme, self.i18n)
+        self.bar = Bar(self.theme, self.i18n, module_root("corium") / "stills")
         self.bar.fill_gaps(self.settings.get("strip"))
         self.bar.arrangement(cleaned(self.settings.get("arranged")))
         self.bar.moved.connect(lambda moved: self.settings.set("arranged", moved))
@@ -93,6 +99,11 @@ class Corium(Module):
         self.modules.changed.connect(self.updates.changed)
         self.modules.started.connect(self._all_started)
         self._waiting = False  # for the bar's first picture, before the modules start
+        self._ready = False    # every module has started
+        self._memory = QTimer(self, singleShot=True, interval=REMEMBER)  # what the next start shows at once is kept after a quiet moment
+        self._memory.timeout.connect(self._remember)
+        self.theme.changed.connect(self._later)
+        self.modules.changed.connect(self._later)
         self.settings.changed.connect(self._setting)
         QTimer.singleShot(0, self._start)
 
@@ -111,6 +122,8 @@ class Corium(Module):
             self.bar.fill_gaps(self.settings.get("strip"))
         elif key == "arranged":  # put back in the settings
             self.bar.arrangement(cleaned(self.settings.get("arranged")))
+        if key in ("bar", "arranged", "pinned", "order"):
+            self._later()
 
     # --- updates: Corium's own and those of the modules it runs ---
     def update_subjects(self) -> list[Subject]:
@@ -147,7 +160,7 @@ class Corium(Module):
         if self.settings.get("bar"):
             self._pieces()
             self.bar.expect(self._places())
-            self.bar.drawn.connect(self._go_on)
+            self.bar.drawn.connect(self._drawn)
             self.tasks.start()  # quick, the icons are kept: they belong to the first picture
             if self.bar.show():
                 QTimer.singleShot(UNDRAWN, self, self._go_on)
@@ -162,6 +175,10 @@ class Corium(Module):
             self._show_bar()
         self.modules.begin()
 
+    def _drawn(self) -> None:
+        QTimer.singleShot(OVERLAP, curtain.drop)  # the bar itself is on the screen by then, and its icons have been loaded
+        self._go_on()
+
     def _places(self) -> dict:
         """Where the modules' pieces were the last time. Not in the middle: it grows to both sides, and Corium's clock is there already."""
         found = {}
@@ -175,12 +192,40 @@ class Corium(Module):
         if not self.settings.get("arrived"):
             self._arrive()
         self.bar.expect({})
-        QTimer.singleShot(REMEMBER, self, self._remember)
+        self._ready = True
+        self._later()
+
+    # --- what the next start shows before the modules, and even Qt, are there ---
+    def _later(self) -> None:
+        if self._ready:
+            self._memory.start()
 
     def _remember(self) -> None:
+        if any(self.modules.is_open(guest.id) for guest in self.modules.hosted()):  # drawing the picture takes 60 ms: not while a window moves
+            self._later()
+            return
         if self.bar.shown and not self._waiting:
             own = self.manifest.id + "/"
             self.settings.set("places", {key: place for key, place in self.bar.widths().items() if not key.startswith(own)})
+            self.bar.keep_stills()
+            QTimer.singleShot(STILLS, self, self._rehearse)
+
+    def _rehearse(self) -> None:
+        if not self.bar.shown:
+            return
+        resting = Tasks(self.i18n, self.settings, icons=module_root("corium") / "icons.json")
+        resting.rest()
+        pieces = [Piece(p.key, p.qml, p.capsule, p.order, {**p.context, "tasks": resting}) for p in pieces_of(self)]
+        self.bar.rehearse(pieces, self._places(), lambda image: self._keep_picture(image, resting))
+
+    def _keep_picture(self, image, resting: Tasks) -> None:
+        resting.deleteLater()  # it was needed until now
+        try:
+            area, ratio = QGuiApplication.primaryScreen().geometry(), QGuiApplication.primaryScreen().devicePixelRatio()
+            curtain.write(module_root("corium") / curtain.NAME, image.width(), image.height(),
+                          (round(area.width() * ratio), round(area.height() * ratio)), bytes(image.constBits()))
+        except (OSError, ValueError) as error:
+            log.info("The bar's picture was not kept: %s", error)
 
     # --- the first start: the modules that were installed before Corium ---
     def _arrive(self) -> None:
@@ -270,7 +315,8 @@ class Corium(Module):
             self._guest_actions.append(menu.insertSeparator(first))
 
     def stop(self) -> None:
-        self._waiting = False
+        self._waiting = self._ready = False
+        self._memory.stop()
         self.bar.stop()  # first: the pieces show objects of the modules
         self.tasks.stop()
         self.modules.stop_all()
@@ -278,6 +324,6 @@ class Corium(Module):
 
 
 def main() -> int:
-    if not {"--quit", "--register"} & set(sys.argv) and read_json(module_root("corium") / "settings.json", {}).get("bar", True):
+    if early.wanted():
         graphics.wake()
     return run(Corium, HERE)

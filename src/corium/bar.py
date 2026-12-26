@@ -15,8 +15,8 @@ from itertools import pairwise
 from pathlib import Path
 
 import iumkit
-from PySide6.QtCore import Property, QAbstractNativeEventFilter, QCoreApplication, QEvent, QMetaObject, QObject, QRect, QSizeF, QTimer, QUrl, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import Q_ARG, Property, QAbstractNativeEventFilter, QCoreApplication, QEvent, QMetaObject, QObject, QRect, QSizeF, QTimer, QUrl, Signal
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 
 from . import appbar
@@ -27,8 +27,12 @@ log = logging.getLogger("corium.bar")
 HERE = Path(__file__).resolve().parent
 HEIGHT = 36  # the whole strip, in logical pixels
 INNER = 28   # a capsule inside it
-GAP = b"import QtQuick\nItem { objectName: 'gap'; height: 28 }"  # the place of a piece that is still to come; a Row leaves out what has no height
+# The place of a piece that is still to come, with the piece as it looked the last time, pale; a Row leaves out what has no height
+GAP = b"""import QtQuick
+Item { id: gap; objectName: 'gap'; height: 28; property url still
+    Image { anchors.fill: parent; source: gap.still; cache: false; opacity: 0.4 } }"""
 SOON, LATER, FRESH = 500, 5000, 60  # ms, ms, s: how often the bar looks whether its room is still its own, at first and after a minute
+LOADED = 1500                       # ms until the pictures in a bar nobody sees have been loaded
 TRIES = 5                           # so often it registers again without getting the room, then it lets it be
 
 
@@ -50,6 +54,10 @@ def whole(dots: int, ratio: float) -> int:
     a window of 1707 would be 2560.5 pixels wide, and Windows would stretch its picture over 2561. 0 when none is near."""
     first = math.ceil(dots / ratio - 1e-3)
     return next((n for n in range(first, first + 9) if abs(n * ratio - round(n * ratio)) < 1e-3), 0)
+
+
+def still_name(key: str) -> str:
+    return key.replace("/", "-") + ".png"
 
 
 class BarInfo(QObject):
@@ -80,8 +88,9 @@ class Messages(QAbstractNativeEventFilter):
 class BarWindow:
     """The bar on one screen."""
 
-    def __init__(self, component: QQmlComponent, screen) -> None:
+    def __init__(self, component: QQmlComponent, screen, stills: Path | None = None) -> None:
         self.screen = screen
+        self.stills = stills  # the folder with the pictures of the pieces
         self.window = component.create()
         self.appbar: appbar.AppBar | None = None
         self.items: list[tuple] = []  # (item, context, component, piece): all kept alive together
@@ -207,7 +216,9 @@ class BarWindow:
                 component = QQmlComponent(engine)
                 component.setData(GAP, QUrl())
                 item = component.create()
-                item.setSize(QSizeF(width, INNER))  # a Row leaves out what has no height
+                item.setSize(QSizeF(width, INNER))
+                if self.stills and (file := self.stills / still_name(key)).exists():
+                    item.setProperty("still", QUrl.fromLocalFile(str(file)))
                 self.gaps[key] = (item, component)
 
     def _delete(self, item, *rest) -> None:
@@ -240,8 +251,10 @@ class Bar(QObject):
     moved = Signal(dict)  # the user has moved a piece: what `arrangement` is from now on
     drawn = Signal()  # once, after the first picture of the bar is on its way
 
-    def __init__(self, theme, i18n) -> None:
+    def __init__(self, theme, i18n, stills: Path | None = None) -> None:
         super().__init__()
+        self.stills = stills
+        self._rehearsal: BarWindow | None = None
         self._engine = QQmlEngine(self)
         self._engine.addImportPath(str(Path(iumkit.__file__).resolve().parent / "qml"))
         self._engine.warnings.connect(lambda found: [log.warning("QML: %s", w.toString()) for w in found])
@@ -271,7 +284,7 @@ class Bar(QObject):
     # --- showing ---
     def show(self) -> bool:
         if not self._windows:
-            window = BarWindow(self._component, QGuiApplication.primaryScreen())
+            window = BarWindow(self._component, QGuiApplication.primaryScreen(), self.stills)
             if not window.ok():
                 log.error("The bar could not be loaded: %s", self._component.errorString())
                 return False
@@ -291,6 +304,51 @@ class Bar(QObject):
         for window in self._windows:
             window.window.afterAnimating.disconnect(self._first_picture)
         QTimer.singleShot(0, self, self.drawn.emit)  # when the drawing thread has what it needs from this one
+
+    # --- pictures for the next start ---
+    def keep_stills(self) -> None:
+        """The pieces as they look now, for the places kept for them at the next start."""
+        if not self.shown or self.stills is None:
+            return
+        self.stills.mkdir(parents=True, exist_ok=True)
+        here = {key: item for window in self._windows[:1] for item, _context, _component, piece in window.items if (key := piece.key) in window.widths()}
+        for file in self.stills.glob("*.png"):
+            if file.name not in {still_name(key) for key in here}:
+                file.unlink(missing_ok=True)
+        for key, item in here.items():
+            # In QML: from Python the picture is gone again before it can be saved (PySide 6.12)
+            QMetaObject.invokeMethod(self._windows[0].window, "still", Q_ARG("QVariant", item), Q_ARG("QVariant", str(self.stills / still_name(key))))
+
+    def rehearse(self, pieces: list[Piece], places: dict, done) -> None:
+        """Sets up a second bar that nobody sees, as this one will stand there first at the next start, and gives its picture to `done`.
+        What is in the middle (the clock) is left out."""
+        self.end_rehearsal()
+        window = BarWindow(self._component, QGuiApplication.primaryScreen(), self.stills)
+        if not window.ok():
+            return
+        window.window.setScreen(window.screen)
+        window.place()
+        window.window.contentItem().setSize(QSizeF(window.window.size()))  # Windows does that for a window that is shown
+        window.fill(pieces, self._engine, self._info, places, self._moved)
+        for item, _context, _component, piece in window.items:
+            if piece.capsule == "center":
+                item.setOpacity(0)
+        self._rehearsal = window
+        QTimer.singleShot(LOADED, self, lambda: self._photograph(window, done))
+
+    def _photograph(self, window: BarWindow, done) -> None:
+        if window is not self._rehearsal:
+            return
+        image, ratio = window.window.grabWindow(), window.screen.devicePixelRatio()
+        wide = min(image.width(), round(window.screen.geometry().width() * ratio))  # the window may be a little wider than the screen
+        self.end_rehearsal()
+        if not image.isNull():
+            done(image.copy(0, 0, wide, image.height()).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied))
+
+    def end_rehearsal(self) -> None:
+        if self._rehearsal is not None:
+            self._rehearsal.unload()
+            self._rehearsal = None
 
     def fill_gaps(self, on: bool) -> None:
         """Whether the gaps between the capsules fill while a window leans against the bar."""
@@ -366,6 +424,7 @@ class Bar(QObject):
         return self._windows[0].widths() if self.shown else {}
 
     def stop(self) -> None:
+        self.end_rehearsal()
         self._strip.stop()
         self._look.stop()
         QCoreApplication.instance().removeNativeEventFilter(self._filter)

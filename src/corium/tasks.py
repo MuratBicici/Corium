@@ -341,6 +341,10 @@ class Tasks(QAbstractListModel):
         self.refresh()
         self._check.start()
 
+    def rest(self) -> None:
+        """Instead of `start`: only the pinned apps, none of them open, as after the sign-in."""
+        self._show(arranged(self._order(), self._pinned_keys(), []), {})
+
     def stop(self) -> None:
         self._check.stop()
         self._again.stop()
