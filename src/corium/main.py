@@ -37,6 +37,12 @@ os.environ["QV4_GC_TIMELIMIT"] = "0"
 # any more ("Cannot install element ... into protected module"). A window takes 5 to 20 ms longer, the first time it opens.
 os.environ["QML_DISABLE_DISK_CACHE"] = "1"
 
+# No thread of Qt's that tells the windows when the screen is ready for the next picture. When the screens or the graphics
+# cards change (also: back from sleep), Qt 6.12 starts it anew and counts only one of the windows that need it. The next
+# window that lets go of its graphics ends it for all of them, and the bar stands still: closed programs stay, the clock
+# stops. Without the thread Qt asks Windows' own timer. Read when the first window is made.
+os.environ["QT_D3D_NO_VBLANK_THREAD"] = "1"
+
 log = logging.getLogger("corium.main")
 HERE = Path(__file__).resolve().parent
 WIDTH = 420
