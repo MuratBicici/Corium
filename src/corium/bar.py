@@ -67,6 +67,12 @@ class BarInfo(QObject):
     edge = Property(str, lambda self: "top", constant=True)
 
 
+class Dark(QObject):
+    """`lamps` for a bar without lights (lights.py)."""
+
+    on = Property(bool, lambda self: False, constant=True)
+
+
 class Messages(QAbstractNativeEventFilter):
     """Windows messages for the bar windows: the shell's notices and Explorer restarting."""
 
@@ -251,14 +257,14 @@ class Bar(QObject):
     moved = Signal(dict)  # the user has moved a piece: what `arrangement` is from now on
     drawn = Signal()  # once, after the first picture of the bar is on its way
 
-    def __init__(self, theme, i18n, stills: Path | None = None) -> None:
+    def __init__(self, theme, i18n, stills: Path | None = None, lights: QObject | None = None) -> None:
         super().__init__()
         self.stills = stills
         self._rehearsal: BarWindow | None = None
         self._engine = QQmlEngine(self)
         self._engine.addImportPath(str(Path(iumkit.__file__).resolve().parent / "qml"))
         self._engine.warnings.connect(lambda found: [log.warning("QML: %s", w.toString()) for w in found])
-        self._context = {"theme": theme, "i18n": i18n}  # QML does not keep Python objects alive
+        self._context = {"theme": theme, "i18n": i18n, "lamps": lights or Dark(self)}  # QML does not keep Python objects alive
         for name, value in self._context.items():
             self._engine.rootContext().setContextProperty(name, value)
         self._info = BarInfo()

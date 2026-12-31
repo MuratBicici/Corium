@@ -37,6 +37,9 @@ The bar keeps its strip free from other windows, as the taskbar does. When a pro
 When a window leans against the bar (maximised, or snapped so its top touches it), the gaps between the capsules fill
 with the theme's colour, growing out of the capsules with a light running along the bottom; they empty again when no
 window does. The shader comes from the author's earlier strip for YASB (`qml/strip/strip.frag`).
+
+From 15 December to 6 January a string of lights hangs in the gaps of the bar and along the top of the windows (`lights.py`,
+`qml/Lights.qml`). A switch in the settings takes it down.
 It can be switched off in the settings or from the tray menu (`corium --bar` switches it too).
 A capsule without pieces folds away. How a module adds a piece is in the iumkit README, under "Bar pieces and hosts".
 

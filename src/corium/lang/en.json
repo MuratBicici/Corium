@@ -18,6 +18,8 @@
   "task_new": "New window",
   "strip": "Fill the gaps",
   "strip_hint": "While a window leans against the bar, the gaps between the capsules close.",
+  "lights": "New Year lights",
+  "lights_hint": "On the bar and along the windows, until 6 January.",
   "order": "Order on the bar",
   "order_hint": "Take a module's icon and drag it to where you want it.",
   "order_back": "Put it back",

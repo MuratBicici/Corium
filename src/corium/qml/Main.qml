@@ -250,6 +250,7 @@ Item {
                 title: root.t.bar
                 SettingSwitch { key: "bar"; text: root.t.bar_show; hint: root.t.bar_hint }
                 SettingSwitch { key: "strip"; enabled: settings.values.bar; text: root.t.strip; hint: root.t.strip_hint }
+                SettingSwitch { key: "lights"; visible: lamps.season; text: root.t.lights; hint: root.t.lights_hint }
                 Item {   // the pieces the user has moved, back to where they were at first
                     id: orderRow
                     readonly property var arranged: settings.values.arranged || {}

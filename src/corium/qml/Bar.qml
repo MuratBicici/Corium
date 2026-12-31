@@ -107,6 +107,11 @@ Window {
         fragmentShader: Qt.resolvedUrl("strip/strip.qsb")
     }
 
+    Lights {   // around the new year (lights.py): in front of the strip, behind the capsules
+        width: bar.width - bar.over; height: parent.height
+        covered: [leftCapsule, centerCapsule, rightCapsule].filter(c => c.visible).map(c => [capsules.x + c.x, c.width])
+    }
+
     Item {
         id: capsules
         anchors { fill: parent; topMargin: 4; bottomMargin: 4; leftMargin: 10; rightMargin: 10 + bar.over }

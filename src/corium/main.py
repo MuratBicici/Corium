@@ -24,6 +24,7 @@ from . import curtain, graphics
 from .bar import Bar, Piece
 from .catalog import Catalog
 from .hosting import ALONE, Modules
+from .lights import Lights
 from .places import cleaned
 from .tasks import Tasks
 
@@ -78,7 +79,7 @@ class Corium(Module):
     """The host: the other modules get Corium's colours, their tray menus live in Corium's and their pieces on its bar."""
 
     defaults: ClassVar[dict] = {"hosted": {}, "bar": True, "strip": True, "pinned": [], "order": [], "pins_taken": False,
-                                "arrived": False, "apart_kept": [],
+                                "arrived": False, "apart_kept": [], "lights": True,
                                 "places": {},  # the modules' pieces on the bar as they were last: key -> [capsule, order, width]
                                 "arranged": {}}  # the pieces the user has moved (places.py)
     trims = False  # the modules and the bar live in this process too: trimming it after every window would slow them all
@@ -95,7 +96,10 @@ class Corium(Module):
         self._guest_actions: list[QAction] = []
         self._guest_menus: list[QMenu] = []
         self.tray.contextMenu().aboutToShow.connect(self._menus)
-        self.bar = Bar(self.theme, self.i18n, module_root("corium") / "stills")
+        self.lights = Lights(self.settings, self)
+        self.lights.changed.connect(self._later)
+        self.lights.start()
+        self.bar = Bar(self.theme, self.i18n, module_root("corium") / "stills", self.lights)
         self.bar.fill_gaps(self.settings.get("strip"))
         self.bar.arrangement(cleaned(self.settings.get("arranged")))
         self.bar.moved.connect(lambda moved: self.settings.set("arranged", moved))
@@ -284,7 +288,7 @@ class Corium(Module):
             super().handle(command)
 
     def context(self):
-        return {"modules": self.modules, "catalog": self.catalog, "corium": self, "tasks": self.tasks}
+        return {"modules": self.modules, "catalog": self.catalog, "corium": self, "tasks": self.tasks, "lamps": self.lights}
 
     def area(self, command: str):
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
@@ -326,6 +330,7 @@ class Corium(Module):
         self.bar.stop()  # first: the pieces show objects of the modules
         self.tasks.stop()
         self.modules.stop_all()
+        self.lights.stop()
         super().stop()
 
 

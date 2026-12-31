@@ -18,6 +18,8 @@
   "task_new": "Yeni pencere",
   "strip": "Boşlukları doldur",
   "strip_hint": "Bir pencere çubuğa yaslanınca kapsüllerin arası kapanır.",
+  "lights": "Yılbaşı ışıkları",
+  "lights_hint": "Çubukta ve pencerelerin üstünde, 6 Ocak'a kadar.",
   "order": "Çubuktaki düzen",
   "order_hint": "Bir modülün simgesini tutup sürükleyerek yerini değiştirebilirsin.",
   "order_back": "İlk haline getir",
