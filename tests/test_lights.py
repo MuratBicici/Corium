@@ -58,8 +58,15 @@ def test_the_bulbs_and_the_calendar(tmp_path):
     place = QQuickItem(); item.setParentItem(place)  # an item without a place is never visible again once it was hidden
     item.setWidth(840); item.setHeight(36); app.processEvents()
     assert len(pictures(item)) == 10 + 30 * 2  # ten pieces of wire; every bulb dark, and its light
-    item.setProperty("covered", [[0, 420]]); app.processEvents()
-    assert 10 + 14 * 2 <= len(pictures(item)) <= 10 + 15 * 2, len(pictures(item))
+    item.setProperty("rope", True); app.processEvents()  # one bow: a bulb about every 28
+    assert len(pictures(item)) == 1 + 30 * 2, len(pictures(item))
+    item.setWidth(420); app.processEvents(); assert len(pictures(item)) == 1 + 30 * 2  # it gives way first
+    import time
+    end = time.monotonic() + 0.4
+    while time.monotonic() < end: app.processEvents()
+    assert len(pictures(item)) == 1 + 15 * 2  # and then has fewer bulbs
+    item.setProperty("room", False); assert not item.isVisible()
+    item.setProperty("room", True); assert item.isVisible()
     settings.on = False; settings.changed.emit("lights"); app.processEvents()
     assert not item.isVisible() and not pictures(item)
     settings.on = True; settings.changed.emit("lights"); app.processEvents(); assert item.isVisible() and pictures(item)

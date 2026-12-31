@@ -107,10 +107,17 @@ Window {
         fragmentShader: Qt.resolvedUrl("strip/strip.qsb")
     }
 
-    Lights {   // around the new year (lights.py): in front of the strip, behind the capsules
-        width: bar.width - bar.over; height: parent.height
-        covered: [leftCapsule, centerCapsule, rightCapsule].filter(c => c.visible).map(c => [capsules.x + c.x, c.width])
+    // Around the new year (lights.py): a string of lights from the side of one capsule to the side of the next
+    component Rope: Lights {
+        property Item from
+        property Item to
+        rope: true; room: from.used && to.used && width > 70
+        x: capsules.x + from.x + from.width - 3.3; width: Math.max(0, to.x - from.x - from.width + 6.6)   // where the round sides are at this height
+        y: capsules.y + from.y + 5; height: 27
+        sag: Math.min(10, width * 0.05)
     }
+    Rope { id: rope; from: leftCapsule; to: centerCapsule.used ? centerCapsule : rightCapsule }
+    Rope { from: centerCapsule; to: rightCapsule; leader: rope }
 
     Item {
         id: capsules
